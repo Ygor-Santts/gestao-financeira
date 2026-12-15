@@ -5,6 +5,10 @@ import { createReadStream, existsSync } from 'node:fs';
 import { makeBackup, listBackups, backupPath } from './backup.js';
 import { checkMail, mailConfigured, DEFAULT_SENDERS } from './mail/index.js';
 import { now } from './clock.js';
+import { assistantConfig, sendMessage, conversationView, proposalView, MODELS } from './assistant/index.js';
+import { applyProposal } from './assistant/changes.js';
+import { undoBatch } from './assistant/undo.js';
+import { findDuplicates, findProblems, ignorePairs } from './assistant/checks.js';
 import { matchBills, unlinkBills, applyGoal, createMonth, futureInstallments, budgetStatus, irReport, syncBill, syncIncome } from './features.js';
 
 const round2 = (n) => Math.round((n || 0) * 100) / 100;
@@ -498,13 +502,77 @@ export function makeApi(db, auth, { push } = {}) {
           }
           break;
         }
+        case 'assistente': {
+          const sub = seg[1];
+          const sid = seg[2] && /^\d+$/.test(seg[2]) ? Number(seg[2]) : null;
+          if (!sub && m === 'GET') {
+            return send(200, {
+              ...assistantConfig(db),
+              conversas: db.prepare('SELECT id, title, cost, updated_at FROM assistant_convs ORDER BY updated_at DESC, id DESC LIMIT 30').all(),
+              mudancas: db.prepare(`SELECT b.id, b.summary, b.count, b.undone, b.created_at FROM assistant_batches b ORDER BY b.id DESC LIMIT 20`).all(),
+            });
+          }
+          if (sub === 'ajustes' && m === 'PUT') {
+            const b = await json();
+            if (b.key) {
+              const k = String(b.key).trim();
+              if (!/^sk-ant-[\w-]{20,}$/.test(k)) bad('Essa chave não parece uma chave da API do Claude (começa com sk-ant-).');
+              setSetting(db, 'anthropic_key', k);
+            }
+            if (b.clearKey) setSetting(db, 'anthropic_key', '');
+            if (b.model) setSetting(db, 'assistente_modelo', MODELS[b.model] ? b.model : bad('Modelo inválido.'));
+            if (b.limit !== undefined) {
+              const v = Number(b.limit);
+              if (!Number.isFinite(v) || v < 0 || v > 1000) bad('Limite inválido.');
+              setSetting(db, 'assistente_limite', Math.round(v * 100) / 100);
+            }
+            return send(200, assistantConfig(db));
+          }
+          if (sub === 'mensagem' && m === 'POST') {
+            const b = await json();
+            const r = sendMessage(db, { convId: b.convId, text: b.text });
+            return send(200, { convId: r.convId });
+          }
+          if (sub === 'conversas' && sid) {
+            if (m === 'GET') {
+              const v = conversationView(db, sid);
+              return v ? send(200, v) : send(404, { error: 'Conversa não encontrada.' });
+            }
+            if (m === 'DELETE') {
+              db.prepare("UPDATE assistant_proposals SET status = 'descartada' WHERE conv_id = ? AND status = 'aberta'").run(sid);
+              db.prepare('DELETE FROM assistant_convs WHERE id = ?').run(sid);
+              return send(200, { ok: true });
+            }
+          }
+          if (sub === 'sugestoes' && sid && m === 'POST') {
+            if (seg[3] === 'aplicar') {
+              const b = await json();
+              try { makeBackup(db); } catch (e) { console.warn('backup antes do assistente falhou:', e.message); }
+              const r = applyProposal(db, sid, b.itens);
+              return send(200, { ...r, proposta: proposalView(db, db.prepare('SELECT * FROM assistant_proposals WHERE id = ?').get(sid)) });
+            }
+            if (seg[3] === 'descartar') {
+              db.prepare("UPDATE assistant_proposals SET status = 'descartada' WHERE id = ? AND status = 'aberta'").run(sid);
+              return send(200, { proposta: proposalView(db, db.prepare('SELECT * FROM assistant_proposals WHERE id = ?').get(sid)) });
+            }
+          }
+          if (sub === 'mudancas' && sid && seg[3] === 'desfazer' && m === 'POST') return send(200, undoBatch(db, sid));
+          if (sub === 'verificacao' && m === 'GET') return send(200, { duplicatas: findDuplicates(db), problemas: findProblems(db) });
+          if (sub === 'ignorar' && m === 'POST') {
+            const b = await json();
+            if (!['transactions', 'card_items'].includes(b.tabela)) bad('Tabela inválida.');
+            ignorePairs(db, b.tabela, (b.ids || []).map(Number));
+            return send(200, { ok: true });
+          }
+          break;
+        }
         default: break;
       }
       return send(404, { error: 'Não encontrado.' });
     } catch (e) {
       if (e instanceof HttpError) return send(e.status, { error: e.message });
       if (e instanceof SyntaxError) return send(400, { error: 'JSON inválido.' });
-      if (e.status === 400 || /Não |Este PDF|Formato|CSV|Escolha/.test(e.message)) return send(400, { error: e.message });
+      if ((e.status >= 400 && e.status < 500) || /Não |Este PDF|Formato|CSV|Escolha/.test(e.message)) return send(e.status >= 400 && e.status < 500 ? e.status : 400, { error: e.message });
       console.error(e);
       return send(500, { error: 'Erro interno.' });
     }

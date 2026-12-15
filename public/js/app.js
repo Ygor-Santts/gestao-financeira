@@ -4,12 +4,14 @@ import { homeView } from './views/home.js';
 import { extratoView } from './views/extrato.js';
 import { importarView } from './views/importar.js';
 import { contasView } from './views/contas.js';
+import { assistenteView } from './views/assistente.js';
 import { maisView, metasView, patrimonioView, cartoesView, anoView, backupView, ajustesView, limitesView, irView } from './views/mais.js';
 
 const ROUTES = {
   '': [homeView, 'inicio'], extrato: [extratoView, 'extrato'], importar: [importarView, 'importar'], contas: [contasView, 'contas'],
   mais: [maisView, 'mais'], metas: [metasView, 'mais'], patrimonio: [patrimonioView, 'mais'], cartoes: [cartoesView, 'mais'],
   ano: [anoView, 'mais'], backup: [backupView, 'mais'], ajustes: [ajustesView, 'mais'], limites: [limitesView, 'mais'], ir: [irView, 'mais'],
+  assistente: [assistenteView, 'mais'],
 };
 
 const NAV = [

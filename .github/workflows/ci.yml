@@ -13,7 +13,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: for f in server/*.js server/importers/*.js public/js/*.js public/js/views/*.js public/sw.js; do node --check "$f"; done
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: for f in server/*.js server/importers/*.js server/assistant/*.js desktop/*.cjs public/js/*.js public/js/views/*.js public/sw.js; do node --check "$f"; done
       - run: npm test
       - name: Build and start the Docker image
         run: |
