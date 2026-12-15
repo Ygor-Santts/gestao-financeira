@@ -181,3 +181,31 @@ test('restoring a backup keeps the links between Contas and Extrato', () => {
   }
   assert.equal(after.transactions.filter((t) => t.origin === 'previsto').length, 2);
 });
+
+test('bill names: the bank line with the same name pays the bill even with a different value', async () => {
+  const { namesMatch } = await import('../server/features.js');
+  assert.ok(namesMatch('Faculdade (Cruzeiro do Sul)', 'Transferência enviada pelo Pix - CRUZEIRO DO SUL EDUCACIONAL'));
+  assert.ok(namesMatch('Celular (TIM)', 'Transferência enviada pelo Pix - TIM S A - 02.421.421/0001-11'));
+  assert.ok(namesMatch('Contabilidade 2', 'Pix enviado – SOCIAL CONTABILIDADE SS'));
+  assert.ok(!namesMatch('Celular (TIM)', 'Compra no débito - ESTIMATIVA LTDA'));
+  assert.ok(!namesMatch('Cartão Nubank', 'Pagamento de boleto - CONTA DE LUZ'));
+
+  // Marked as paid in Contas, then the statement arrives with a discount: one line, the bank's.
+  const db = openDb(':memory:');
+  db.prepare("INSERT INTO bills (id, month, description, category, amount, paid) VALUES (1, '2026-12', 'Faculdade (Cruzeiro do Sul)', 'Educação', 154.05, 0)").run();
+  db.prepare('UPDATE bills SET paid = 1 WHERE id = 1').run();
+  syncBill(db, { paid: 0 }, db.prepare('SELECT * FROM bills WHERE id = 1').get());
+  commit(db, { kind: 'account', account: 'Nubank', format: 'csv', items: [
+    line('2026-12-06', 'Transferência enviada pelo Pix - CRUZEIRO DO SUL EDUCACIONAL', -135.93, 'saida', 'Educação'),
+  ] });
+  const rows = db.prepare("SELECT amount, origin FROM transactions WHERE date LIKE '2026-12%'").all();
+  assert.deepEqual(rows.map((r) => ({ ...r })), [{ amount: -135.93, origin: null }]);
+  assert.equal(db.prepare('SELECT amount FROM bills WHERE id = 1').get().amount, 135.93);
+
+  // The bank line is already there when the bill is marked as paid: it is linked, nothing is added.
+  db.prepare("INSERT INTO bills (id, month, description, category, amount, paid) VALUES (2, '2026-12', 'Celular (TIM)', 'Contas fixas', 85, 0)").run();
+  const tim = Number(db.prepare("INSERT INTO transactions (date, description, amount, type, category) VALUES ('2026-12-14', 'Transferência enviada pelo Pix - TIM S A', -84.99, 'saida', 'Celular')").run().lastInsertRowid);
+  db.prepare('UPDATE bills SET paid = 1 WHERE id = 2').run();
+  assert.equal(syncBill(db, { paid: 0 }, db.prepare('SELECT * FROM bills WHERE id = 2').get()), 'ligado');
+  assert.deepEqual({ ...db.prepare('SELECT tx_id, amount FROM bills WHERE id = 2').get() }, { tx_id: tim, amount: 84.99 });
+});
