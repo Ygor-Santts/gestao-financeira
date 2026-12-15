@@ -155,6 +155,34 @@ export function findProblems(db) {
     out.push({ tipo: 'transferencia_entre_contas', tabela: 'transactions', ids: [m.a_id, m.b_id], descricao: `${Math.abs(m.amount).toFixed(2)} saiu de ${m.a_acc} ("${m.a_desc}", ${m.a_type}) e entrou em ${m.b_acc} ("${m.b_desc}", ${m.b_type}) em ${m.a_date}. Se for entre contas suas, os dois devem ser "transferencia" para não contar como gasto nem entrada.` });
   }
 
+  // Caixinhas: money that goes in and comes back out (aplicação + resgate of the same value
+  // a few days apart). Nothing is lost, but each pair is noise in the statement.
+  const roundTrips = db.prepare(`SELECT a.id a_id, b.id b_id, a.account, a.date a_date, b.date b_date, a.amount, a.description a_desc, b.description b_desc
+      FROM transactions a JOIN transactions b
+        ON a.amount < 0 AND abs(a.amount + b.amount) < 0.005 AND a.account = b.account
+       AND julianday(b.date) - julianday(a.date) BETWEEN -3 AND 3 AND a.id <> b.id
+     WHERE a.type = 'investimento' AND b.type = 'investimento' AND a.date >= ?
+     ORDER BY a.date DESC LIMIT 80`).all(addDays(today, -186));
+  const usedTrip = new Set();
+  const trips = [];
+  for (const r of roundTrips) {
+    if (usedTrip.has(r.a_id) || usedTrip.has(r.b_id)) continue;
+    usedTrip.add(r.a_id); usedTrip.add(r.b_id);
+    trips.push(r);
+  }
+  if (trips.length) {
+    out.push({ tipo: 'caixinha_vai_e_volta', tabela: 'transactions', ids: trips.flatMap((r) => [r.a_id, r.b_id]), descricao: `${trips.length} vez(es) o mesmo valor foi para a caixinha e voltou em até 3 dias na mesma conta (${trips.slice(0, 5).map((r) => `${Math.abs(r.amount).toFixed(2)} em ${r.a_date}/${r.b_date}`).join('; ')}${trips.length > 5 ? '…' : ''}). Os pares se anulam: não mudam o que entrou nem o que foi gasto.` });
+  }
+
+  // Caixinha movements typed as spending or income: they inflate "gastou" and "entrou".
+  const caixinhaWords = /caixinha|\brdb\b|aplica[cç][aã]o|resgate|nu reserva|reserva|cdb|poupan[cç]a|invest/i;
+  const wrongType = db.prepare(`SELECT id, date, description, amount, type, account FROM transactions
+     WHERE type IN ('saida', 'entrada') AND date >= ? ORDER BY date DESC`).all(addDays(today, -186))
+    .filter((t) => caixinhaWords.test(t.description));
+  if (wrongType.length) {
+    out.push({ tipo: 'caixinha_como_gasto', tabela: 'transactions', ids: wrongType.map((t) => t.id).slice(0, 100), descricao: `${wrongType.length} lançamento(s) parecem caixinha mas estão como ${[...new Set(wrongType.map((t) => (t.type === 'saida' ? 'gasto' : 'entrada')))].join(' e ')} (ex.: "${wrongType[0].description}" em ${wrongType[0].date}). Caixinha deve ser "investimento" para não contar como gasto nem entrada.` });
+  }
+
   // A card purchase that also landed in the bank statement: it would count twice
   // (once in the statement and again when the bill is paid).
   const twice = db.prepare(`SELECT t.id t_id, t.date, t.description t_desc, t.account, c.id c_id, c.card, c.invoice

@@ -15,7 +15,8 @@
     "dist:win": "electron-builder --win --publish never"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.21.0"
+    "@anthropic-ai/sdk": "^1.21.0",
+    "electron-updater": "^6.8.11"
   },
   "main": "desktop/main.cjs",
   "author": "Finanças",
@@ -50,7 +51,15 @@
       "perMachine": false,
       "createDesktopShortcut": true,
       "shortcutName": "Finanças"
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Ygor-Santts",
+        "repo": "gestao-financeira",
+        "releaseType": "release"
+      }
+    ]
   },
   "devDependencies": {
     "electron": "^45.7.0",

@@ -7,6 +7,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
+const { autoUpdater } = require('electron-updater');
 
 const ROOT = path.join(__dirname, '..');
 const ICON = path.join(ROOT, 'public', 'icons', 'icon-512.png');
@@ -149,11 +150,36 @@ function createTray(cfg) {
     { label: 'Iniciar com o Windows', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: (i) => app.setLoginItemSettings({ openAtLogin: i.checked, args: ['--oculto'] }) },
     { label: 'Usar no celular…', click: () => phoneInfo(cfg) },
     { label: 'Abrir pasta de dados', click: () => shell.openPath(app.getPath('userData')) },
+    { label: `Versão ${app.getVersion()}`, enabled: false },
+    { label: 'Procurar atualização', click: () => autoUpdater.checkForUpdates().then((r) => { if (!r?.isUpdateAvailable) dialog.showMessageBox(win, { type: 'info', title: 'Atualização', message: 'Você já está na versão mais nova.' }); }).catch((e) => dialog.showErrorBox('Atualização', e.message)) },
     { type: 'separator' },
     { label: 'Sair', click: () => { quitting = true; app.quit(); } },
   ]);
   tray.setContextMenu(build());
   tray.on('click', show);
+}
+
+// ---------- automatic updates (GitHub releases: every change merged into main) ----------
+let updateReady = null;
+function startUpdates() {
+  if (!app.isPackaged) return;
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.on('error', (e) => console.warn('atualização:', e.message));
+  autoUpdater.on('update-downloaded', async (info) => {
+    updateReady = info.version;
+    tray?.setToolTip(`Finanças: versão ${info.version} pronta para instalar`);
+    if (!win?.isVisible()) { quitting = true; autoUpdater.quitAndInstall(true, true); return; } // nobody is looking: update now
+    const r = await dialog.showMessageBox(win, {
+      type: 'info', title: 'Atualização', buttons: ['Reiniciar agora', 'Depois'], defaultId: 0, cancelId: 1,
+      message: `A versão ${info.version} do Finanças está pronta.`,
+      detail: 'Ela entra quando o app reiniciar. Leva alguns segundos.',
+    });
+    if (r.response === 0) { quitting = true; autoUpdater.quitAndInstall(true, true); }
+  });
+  const check = () => autoUpdater.checkForUpdates().catch((e) => console.warn('atualização:', e.message));
+  setTimeout(check, 10_000);
+  setInterval(check, 30 * 60_000).unref?.();
 }
 
 app.whenReady().then(async () => {
@@ -168,6 +194,7 @@ app.whenReady().then(async () => {
   }
   createWindow();
   createTray(cfg);
+  startUpdates();
 });
 
 app.on('before-quit', () => { quitting = true; });

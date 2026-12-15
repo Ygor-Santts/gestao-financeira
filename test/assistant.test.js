@@ -55,6 +55,17 @@ test('finds a transfer between own accounts typed as spending, and a card purcha
   assert.ok(p.some((x) => x.tipo === 'compra_do_cartao_no_extrato'));
 });
 
+test('finds caixinha round trips and caixinha lines typed as spending', () => {
+  const db = setup();
+  const t = db.prepare('INSERT INTO transactions (date, description, amount, type, category, account, goal_id) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  t.run('2026-12-03', 'Aplicação RDB', -200, 'investimento', 'Caixinhas', 'Nubank', 1);
+  t.run('2026-12-04', 'Resgate RDB', 200, 'investimento', 'Caixinhas', 'Nubank', 1);
+  t.run('2026-12-06', 'Aplicação RDB', -50, 'saida', 'Outros gastos', 'Nubank', null);
+  const p = findProblems(db);
+  assert.ok(p.some((x) => x.tipo === 'caixinha_vai_e_volta'));
+  assert.ok(p.find((x) => x.tipo === 'caixinha_como_gasto').ids.length === 1);
+});
+
 test('read-only query: answers SELECT, refuses writes and private tables', () => {
   const db = setup();
   assert.equal(readOnlyQuery(db, 'SELECT COUNT(*) n FROM transactions').linhas[0].n, 7);

@@ -70,6 +70,7 @@ Como o app organiza os dados:
 - incomes = entradas previstas (salário etc.), com received e tx_id.
 - Extrato x fatura: o extrato (transactions) é o dinheiro que já entrou ou saiu da conta. A fatura (card_items) é o que vai ser pago no mês da fatura. Uma compra no cartão NÃO deve aparecer em transactions; o que aparece no extrato é só o pagamento da fatura (type saida, categoria "Cartões de crédito"). Se a mesma compra estiver nos dois, o gasto conta duas vezes.
 - Transferência entre contas da própria pessoa (Pix da Nubank para a Caixa, por exemplo) aparece duas vezes: saindo de uma conta e entrando na outra. As duas linhas são corretas, mas ambas devem ter type "transferencia" (categoria "Transferência própria"); senão contam como gasto e como entrada. Não apague nenhuma das duas: corrija o tipo. Os nomes da pessoa e da empresa estão em verificar_problemas e nas descrições.
+- Caixinhas: aplicação (amount negativo) e resgate (positivo) têm type "investimento" e não são gasto nem entrada. Se aparecerem como saida/entrada, corrija o tipo e ligue à caixinha certa (goal_id). Idas e voltas do mesmo valor em poucos dias se anulam; o usuário acha isso redundante: proponha apagar os pares só se ele pedir, explicando que o total não muda e que o saldo da caixinha é ajustado junto.
 - goals = caixinhas e metas. assets = patrimônio (kind 'Conta' = saldo de conta corrente).
 
 Esquema do banco:
@@ -103,7 +104,7 @@ const TOOLS = [
   },
   {
     name: 'verificar_problemas',
-    description: 'Lista incoerências que o app encontra sozinho: parcelas repetidas ou fora do mês, compras em fatura anterior à compra, lançamentos previstos que o banco nunca trouxe, contas pagas sem lançamento, vencimento fora do mês, transferências entre contas próprias contadas como gasto ou entrada, compras do cartão que também estão no extrato, datas no futuro, lançamentos "A confirmar", caixinhas negativas.',
+    description: 'Lista incoerências que o app encontra sozinho: parcelas repetidas ou fora do mês, compras em fatura anterior à compra, lançamentos previstos que o banco nunca trouxe, contas pagas sem lançamento, vencimento fora do mês, transferências entre contas próprias contadas como gasto ou entrada, caixinha que vai e volta e caixinha marcada como gasto ou entrada, compras do cartão que também estão no extrato, datas no futuro, lançamentos "A confirmar", caixinhas negativas.',
     input_schema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
