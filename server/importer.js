@@ -24,6 +24,11 @@ async function readFile(buf, filename, passwords = []) {
   throw new Error('Formato não reconhecido. Envie OFX, CSV ou PDF.');
 }
 
+// Card bill lines that are not purchases: payments, and the previous bill carried over
+// when it was paid after the closing date (Nubank: "Valor pendente do mês anterior").
+// The payment that cancels the carried-over value is dropped too, so both must go.
+const NOT_A_PURCHASE = /pagamento recebido|pagamento de fatura|pagamento em|valor pendente|saldo (em atraso|anterior)|fatura anterior/i;
+
 function invoiceGuess(parsed, filename) {
   if (parsed.invoice) return parsed.invoice;
   const f = (filename || '').match(/(20\d{2})-(\d{2})-\d{2}/);
@@ -55,7 +60,7 @@ export async function preview(db, buf, filename) {
     const flip = parsed.format === 'ofx';
     items = parsed.items
       .map((i) => ({ ...i, amount: round2(flip ? -i.amount : i.amount) }))
-      .filter((i) => !/pagamento recebido|pagamento de fatura|pagamento em/i.test(i.description))
+      .filter((i) => !NOT_A_PURCHASE.test(i.description))
       .map((i) => ({ ...i, ...classifyCardLine(i, { history }) }));
   }
   if (kind === 'account') suggestGoals(db, items);

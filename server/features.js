@@ -4,6 +4,8 @@ import { tx, getSetting } from './db.js';
 import { now } from './clock.js';
 
 const round2 = (n) => Math.round((n || 0) * 100) / 100;
+// Same value to the cent. A looser margin linked an iFood of R$ 84,95 to a R$ 85,00 phone bill.
+const sameValue = (a, b) => Math.abs(round2(a) - round2(b)) < 0.005;
 const addMonth = (ym, n = 1) => {
   let [y, m] = ym.split('-').map(Number);
   m += n;
@@ -38,7 +40,7 @@ export function matchBills(db, txIds) {
       .all(month, addMonth(month), t.date, t.date).filter((b) => !used.has(b.id));
     const byDue = (a, b) => Math.abs(Date.parse(a.due || `${a.month}-15`) - Date.parse(t.date)) - Math.abs(Date.parse(b.due || `${b.month}-15`) - Date.parse(t.date));
     // Same value: the clearest sign. Prefer the bill of the same month, then the closest due date.
-    let hit = bills.filter((b) => Math.abs(b.amount - value) <= 0.05).sort((a, b) => (a.month === month ? -1 : 0) - (b.month === month ? -1 : 0) || byDue(a, b))[0];
+    let hit = bills.filter((b) => sameValue(b.amount, value)).sort((a, b) => (a.month === month ? -1 : 0) - (b.month === month ? -1 : 0) || byDue(a, b))[0];
     let fromCard = false;
     if (!hit && t.category === 'Cartões de crédito') {
       // Card bill: amounts are estimates, so match by bank instead.
@@ -82,7 +84,7 @@ function findExisting(db, { type, value, month, bank, linkedCol }) {
   const rows = db.prepare(`SELECT * FROM transactions WHERE type = ? AND date BETWEEN date(?, '-10 days') AND date(?, '+10 days')
       AND id NOT IN (SELECT tx_id FROM bills WHERE tx_id IS NOT NULL) AND id NOT IN (SELECT tx_id FROM incomes WHERE tx_id IS NOT NULL)
       ORDER BY date`).all(type, `${month}-01`, `${month}-28`);
-  return rows.find((t) => Math.abs(t.amount - sign * value) <= 0.05)
+  return rows.find((t) => sameValue(t.amount, sign * value))
     || (bank && rows.find((t) => t.category === 'Cartões de crédito' && (bankOf(t.description) || (/pagamento de fatura/.test(norm(t.description)) ? t.account : null)) === bank))
     || null;
 }

@@ -156,7 +156,7 @@ function reviewView(root, m, go, goals = []) {
       h('p', { class: 'muted' }, isCard ? 'Fatura de cartão' : 'Extrato de conta', p.period?.start ? `, de ${shortDate(p.period.start)} a ${shortDate(p.period.end)}` : ''),
       h('div', { class: 'grid2' },
         field(isCard ? 'Cartão' : 'Conta', accSel),
-        isCard ? field('Fatura de', inv, p.invoice ? monthLabel(p.invoice) : null) : null),
+        isCard ? field('Fatura que vence em', inv, p.invoice ? `${monthLabel(p.invoice)}: o mês em que você paga esta fatura` : 'O mês em que você paga esta fatura') : null),
       !isCard && p.balance?.amount != null ? h('p', { class: 'field-hint' }, `Saldo no extrato: ${money(p.balance.amount)} em ${shortDate(p.balance.date)}. O saldo da conta será atualizado.`) : null,
       dups ? h('p', { class: 'notice soft' }, `${dups} ${dups === 1 ? 'lançamento já está' : 'lançamentos já estão'} no app e ${dups === 1 ? 'veio desmarcado' : 'vieram desmarcados'}.`) : null,
       isCard ? h('p', { class: 'muted' }, `Total das compras novas: ${money(total)}. O pagamento da fatura conta como gasto quando sai da conta; aqui os itens servem para ver em que você gastou.`) : null),

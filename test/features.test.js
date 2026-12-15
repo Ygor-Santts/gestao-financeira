@@ -152,3 +152,13 @@ test('Contas ↔ Extrato: received/paid adds a line, unmarking removes it, the b
   const va = db.prepare("INSERT INTO incomes (month, description, kind, amount, received) VALUES ('2026-12', 'Vale alimentação', 'Alimentação', 682, 1)").run();
   assert.equal(syncIncome(db, { received: 0 }, db.prepare('SELECT * FROM incomes WHERE id = ?').get(va.lastInsertRowid)), null);
 });
+
+test('a bill is only paid by a line with the same value to the cent', () => {
+  const db = openDb(':memory:');
+  db.prepare("INSERT INTO bills (month, description, category, amount, due, paid) VALUES ('2026-12', 'Celular (TIM)', 'Contas fixas', 85, '2026-12-09', 0)").run();
+  const ins = db.prepare("INSERT INTO transactions (date, description, amount, type, category) VALUES (?, ?, ?, 'saida', ?)");
+  const ifood = Number(ins.run('2026-12-06', 'Compra no débito via NuPay - iFood', -84.95, 'Alimentação').lastInsertRowid);
+  assert.equal(matchBills(db, [ifood]).length, 0);
+  const tim = Number(ins.run('2026-12-08', 'Pagamento de boleto - TIM', -85, 'Celular').lastInsertRowid);
+  assert.deepEqual(matchBills(db, [tim]).map((b) => b.description), ['Celular (TIM)']);
+});
