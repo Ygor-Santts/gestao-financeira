@@ -17,6 +17,7 @@ A regra central do app: **dinheiro que vai para a caixinha ou para outra conta s
 - **Extrato**: lançamentos do mês por dia, com busca e filtros. Toque em um lançamento para corrigir tipo, categoria, valor ou data.
 - **Importar**: envie o arquivo do banco (ou compartilhe direto do app do banco pelo Android). O app sugere tipo e categoria, aprende com as suas correções e deixa de fora o que já foi lançado. Cada importação pode ser desfeita.
 - **Contas**: contas a pagar e entradas previstas do mês, com marcação de pago/recebido e criação do mês seguinte.
+- **Assistente (Claude)**: diga, escrevendo ou falando, o que está errado ("essa compra está duas vezes", "a parcela do carro está no mês errado") e o Claude procura nos dados, explica e prepara a correção. Nada muda sem você aplicar, e cada aplicação pode ser desfeita.
 - **Mais**: caixinhas e metas, patrimônio, faturas dos cartões por categoria, mês a mês, backup e ajustes.
 
 Formatos lidos:
@@ -27,16 +28,42 @@ Formatos lidos:
 
 ## Como é feito
 
-Sem dependências externas: Node 22 com o SQLite embutido (`node:sqlite`), um servidor HTTP próprio e a interface em JavaScript puro (módulos ES), com service worker e manifest para instalar no celular.
+Quase sem dependências: Node 22 com o SQLite embutido (`node:sqlite`), um servidor HTTP próprio e a interface em JavaScript puro (módulos ES), com service worker e manifest para instalar no celular. O único pacote do servidor é o SDK do Claude (`@anthropic-ai/sdk`), para o assistente; o Electron só entra no app de PC.
 
 ```
 server/           API, login e banco
   importers/      leitura de OFX, CSV e PDF + sugestão de categoria
+  assistant/      assistente: conversa com o Claude, verificações, sugestões e desfazer
+desktop/          app de PC (Electron)
 public/           o app (HTML, CSS, JS, service worker, ícones)
 test/             testes com dados inventados
 ```
 
 O banco fica em `data/financas.db` (ou em `DB_FILE`). Extratos, backups, o banco e o `.env` estão no `.gitignore`: **nenhum dado financeiro vai para o repositório**.
+
+## App de PC (Windows)
+
+O Finanças também é um programa de PC (Electron): abre numa janela própria, fica na bandeja do Windows e pode iniciar junto com o PC.
+
+- **Instalar:** baixe `Financas-Setup-1.0.N.exe` da última versão em [Releases](https://github.com/Ygor-Santts/gestao-financeira/releases/latest) e abra.
+- **Começa com o Windows** (escondido na bandeja), para receber atualizações e manter o celular funcionando. Dá para desligar em **Iniciar com o Windows** na bandeja.
+- **Atualização automática:** cada mudança que entra no `main` vira uma versão nova em Releases (workflow **App de PC**). O app confere a cada 30 minutos, baixa sozinho e pergunta se pode reiniciar; com a janela fechada, ele se atualiza sem perguntar. Na bandeja: **Procurar atualização**.
+- **Seus dados:** ao abrir, o app procura o Finanças que já roda neste PC (o Docker, em `http://localhost:8080`). Se achar, mostra ele, com os mesmos dados. Se não achar, roda o servidor dentro do próprio app, com o banco em `%APPDATA%\Finanças\dados`. Na bandeja, **Abrir pasta de dados** mostra onde fica. Para trazer os dados do Docker, baixe um backup lá (**Mais › Backup**) e restaure no app.
+- **Celular:** com o servidor dentro do app, ele atende na porta 8080 como o Docker. A senha para entrar pelo celular aparece na bandeja, em **Usar no celular…**. No PC, a janela entra sozinha.
+- **Ajustes do app de PC:** o arquivo `config.json` na pasta de dados tem `modo` (`auto`, `interno` ou `externo`), `endereco` do Docker, `porta` e `senha`. Um `.env` na mesma pasta (com `GMAIL_EMAIL`, `GMAIL_SENHA_APP`…) liga o Gmail no modo interno.
+- O instalador já traz o `pdftotext`, para ler faturas em PDF.
+
+Para rodar a partir do código: `npm install` e `npm run desktop`. Para gerar o instalador num Windows: `npm run dist:win`.
+
+## Assistente (Claude)
+
+Em **Mais › Assistente**. O Claude consulta os dados (só leitura), usa as verificações do app (duplicatas, parcelas fora do mês, transferências entre suas contas contadas como gasto, compras do cartão que também caíram no extrato, contas pagas sem lançamento…) e devolve uma lista de mudanças com o antes e o depois. Você desmarca o que não quiser e aplica. Antes de aplicar, o app faz um backup; depois, **Desfazer** volta tudo como estava.
+
+- **Verificação rápida** roda as verificações do app sem chamar o Claude, sem custo.
+- **Chave:** o assistente usa a API do Claude, cobrada à parte da assinatura do claude.ai. Crie uma chave em <https://platform.claude.com/settings/keys> (com crédito na conta) e cole em **Mais › Ajustes › Assistente**. Ela fica só no banco deste computador e é apagada das cópias de backup. Também dá para usar a variável `ANTHROPIC_API_KEY`.
+- **Custo:** cada conversa mostra quanto custou. Há um limite por mês (US$ 10 por padrão) e a escolha entre Claude Opus 5.5 e Claude Sonnet 5.5 (metade do preço).
+- **Voz:** no PC, aperte **Win + H** na caixa de mensagem e fale. No celular, use o microfone do teclado.
+- O que vai para a Anthropic: o que o Claude pede para ver (datas, descrições, valores, contas, categorias). Senhas, a chave e os e-mails não vão.
 
 ## Rodar no seu computador
 
@@ -63,6 +90,7 @@ git pull && docker compose up -d --build   # atualizar
 Precisa do Node 22.13 ou mais novo e, para ler faturas em PDF, do `pdftotext` (pacote `poppler-utils` no Linux, `brew install poppler` no Mac).
 
 ```bash
+npm install --omit=dev                # uma vez (o SDK do Claude)
 FINANCAS_SENHA=uma-senha npm start     # http://localhost:8080
 npm run dev                            # recarrega ao salvar
 npm test

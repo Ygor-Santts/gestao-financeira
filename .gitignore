@@ -11,3 +11,5 @@ backups/
 financas-backup-*.json
 dados-financas*.json
 logs/
+dist/
+desktop/vendor/

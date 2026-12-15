@@ -3,12 +3,14 @@ import {
   h, fill, money, money0, signed, toast, sheet, field, select, ICON, monthLabel, monthShort, cap, shortDate,
   parseMoneyInput, moneyInputValue, confirmDialog, today, addMonths, thisMonth,
 } from '../util.js';
+import { assistantSettings } from './assistente.js';
 
 const back = (title, href = '#/mais') => h('header', { class: 'top plain' },
   h('a', { class: 'icon-btn', href, 'aria-label': 'Voltar', html: ICON.left }), h('h1', {}, title));
 
 export async function maisView(root) {
   const items = [
+    ['#/assistente', 'Assistente (Claude)', 'Fale o que está errado e o Claude acha e prepara a correção'],
     ['#/metas', 'Caixinhas e metas', 'Quanto tem em cada caixinha e quando chega na meta'],
     ['#/patrimonio', 'Patrimônio', 'Contas, caixinhas, bens e dívidas'],
     ['#/cartoes', 'Faturas dos cartões', 'Em que você gastou em cada fatura'],
@@ -311,6 +313,7 @@ async function pushSection(go) {
 
 export async function ajustesView(root, state, go) {
   const s = await api.get('settings');
+  const ai = await api.get('assistente');
   const owners = h('textarea', { rows: 3 }, s.owner_names.join('\n'));
   const company = h('textarea', { rows: 2 }, s.company_names.join('\n'));
   const senders = h('textarea', { rows: 3 }, s.mail_senders.join('\n'));
@@ -319,6 +322,7 @@ export async function ajustesView(root, state, go) {
   fill(root,
     back('Ajustes'),
     await pushSection(go),
+    assistantSettings(ai, () => go()),
     h('form', {
       class: 'form block', onsubmit: async (e) => {
         e.preventDefault();

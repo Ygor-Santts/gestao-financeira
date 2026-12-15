@@ -2,6 +2,7 @@
 // database file, one of each per day, kept for 30 days.
 import { mkdirSync, readdirSync, statSync, unlinkSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { backup } from './api.js';
 import { now } from './clock.js';
 
@@ -18,6 +19,9 @@ export function makeBackup(db, dir = BACKUP_DIR) {
   if (existsSync(file)) unlinkSync(file);
   // VACUUM INTO writes a consistent copy even while the app is in use.
   db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
+  // The Claude API key stays only in the live database, never in a backup.
+  const copy = new DatabaseSync(file);
+  try { copy.exec("DELETE FROM settings WHERE key = 'anthropic_key'; VACUUM"); } finally { copy.close(); }
   prune(dir);
   return { day, json, db: file };
 }

@@ -1,0 +1,60 @@
+# Builds the Windows installer (Financas-Setup-x.y.z.exe) for the PC app.
+# Every push and pull request: the .exe is kept as a downloadable artifact of the run.
+# Every push to main: the .exe is published as a GitHub release (v1.0.<run number>), and the
+# installed apps find it and update themselves (electron-updater).
+name: App de PC
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: pdftotext (poppler) for PDF bills
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo oschwartz10612/poppler-windows --pattern 'Release-*.zip' --dir poppler-zip
+          Expand-Archive (Get-ChildItem poppler-zip/*.zip)[0].FullName -DestinationPath poppler-tmp
+          $root = (Get-ChildItem poppler-tmp -Directory)[0].FullName
+          New-Item -ItemType Directory -Force desktop/vendor | Out-Null
+          Move-Item $root desktop/vendor/poppler
+          & desktop/vendor/poppler/Library/bin/pdftotext.exe -v
+      - name: Check that the server starts inside Electron's Node
+        shell: pwsh
+        env:
+          ELECTRON_RUN_AS_NODE: '1'
+        run: |
+          npx electron -e "import('./server/app.js').then(async (m) => { const s = await m.startServer({ port: 0, dbFile: ':memory:', password: 'x', jobs: false }); const r = await fetch('http://127.0.0.1:' + s.port + '/api/health'); console.log(await r.text()); await s.close(); })"
+      - name: Version 1.0.<run number>
+        shell: pwsh
+        run: npm version "1.0.${{ github.run_number }}" --no-git-tag-version --allow-same-version
+      - name: Build the installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ("${{ github.event_name }}" -eq "push" -and "${{ github.ref }}" -eq "refs/heads/main") {
+            npx electron-builder --win --publish always
+          } else {
+            npx electron-builder --win --publish never
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Financas-Setup
+          path: dist/*.exe
+          retention-days: 30

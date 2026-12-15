@@ -103,6 +103,22 @@ function migrate(db) {
   // 'previsto' = created by marking a bill as paid or an income as received in Contas;
   // replaced by the bank's own line when the statement is imported.
   if (!cols('transactions').includes('origin')) db.exec('ALTER TABLE transactions ADD COLUMN origin TEXT');
+  // Assistant (Claude): conversations, the changes it proposes, and an undo log of what was applied.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS assistant_convs (
+      id INTEGER PRIMARY KEY, title TEXT, messages TEXT NOT NULL DEFAULT '[]', cost REAL NOT NULL DEFAULT 0,
+      created_at TEXT DEFAULT (datetime('now')), updated_at TEXT DEFAULT (datetime('now')));
+    CREATE TABLE IF NOT EXISTS assistant_proposals (
+      id INTEGER PRIMARY KEY, conv_id INTEGER, summary TEXT, changes TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'aberta', batch_id INTEGER, tool_use_id TEXT, created_at TEXT DEFAULT (datetime('now')));
+    CREATE TABLE IF NOT EXISTS assistant_batches (
+      id INTEGER PRIMARY KEY, proposal_id INTEGER, summary TEXT, count INTEGER NOT NULL DEFAULT 0,
+      undone INTEGER NOT NULL DEFAULT 0, created_at TEXT DEFAULT (datetime('now')));
+    CREATE TABLE IF NOT EXISTS undo_log (
+      seq INTEGER PRIMARY KEY, batch_id INTEGER NOT NULL, tbl TEXT NOT NULL, op TEXT NOT NULL,
+      row_id INTEGER NOT NULL, old TEXT);
+    CREATE INDEX IF NOT EXISTS undo_batch ON undo_log(batch_id);
+  `);
 }
 
 export function getSetting(db, key, fallback = null) {
@@ -115,7 +131,10 @@ export function setSetting(db, key, value) {
     .run(key, JSON.stringify(value));
 }
 
+// Runs fn in a transaction. Nested calls join the outer one, so a group of changes
+// (e.g. what the assistant applies) commits or rolls back as a whole.
 export function tx(db, fn) {
+  if (db.isTransaction) return fn();
   db.exec('BEGIN');
   try {
     const r = fn();

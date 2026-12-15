@@ -2,12 +2,67 @@
   "name": "financas",
   "version": "1.0.0",
   "private": true,
-  "description": "Controle financeiro pessoal: API + PWA, sem dependências externas (Node 22 + SQLite embutido).",
+  "description": "Controle financeiro pessoal: API + PWA (Node 22 + SQLite embutido), app de PC (Electron) e assistente com o Claude.",
   "type": "module",
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning server/index.js",
     "dev": "node --watch --disable-warning=ExperimentalWarning server/index.js",
-    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
+    "desktop": "electron .",
+    "dist:win": "electron-builder --win --publish never"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
+    "electron-updater": "^6.8.11"
+  },
+  "main": "desktop/main.cjs",
+  "author": "Finanças",
+  "build": {
+    "appId": "br.financas.app",
+    "productName": "Finanças",
+    "artifactName": "Financas-Setup-${version}.${ext}",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "package.json",
+      "server/**",
+      "public/**",
+      "desktop/main.cjs"
+    ],
+    "extraResources": [
+      {
+        "from": "desktop/vendor/poppler",
+        "to": "poppler",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "public/icons/icon-512.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "shortcutName": "Finanças"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Ygor-Santts",
+        "repo": "gestao-financeira",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
   }
 }
