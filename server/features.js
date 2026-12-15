@@ -4,6 +4,8 @@ import { tx, getSetting } from './db.js';
 import { now } from './clock.js';
 
 const round2 = (n) => Math.round((n || 0) * 100) / 100;
+// Same value to the cent. A looser margin linked an iFood of R$ 84,95 to a R$ 85,00 phone bill.
+const sameValue = (a, b) => Math.abs(round2(a) - round2(b)) < 0.005;
 const addMonth = (ym, n = 1) => {
   let [y, m] = ym.split('-').map(Number);
   m += n;
@@ -25,6 +27,17 @@ function bankOf(text) {
   return CARD_BANKS.find(([, re]) => re.test(t))?.[0] || null;
 }
 
+// The bill's name in the bank line: "Faculdade (Cruzeiro do Sul)" ↔ "Pix - CRUZEIRO DO SUL EDUCACIONAL",
+// "Celular (TIM)" ↔ "Pix - TIM S A", "Contabilidade 2" ↔ "Pix - SOCIAL CONTABILIDADE". Used when the value
+// differs (discount for paying early, a few cents of rounding) so the payment is not counted twice.
+const GENERIC = new Set(['conta', 'contas', 'cartao', 'parcela', 'fixas', 'gastos', 'extras', 'pagamento', 'boleto', 'transferencia', 'tarifa']);
+export function namesMatch(billDesc, txDesc) {
+  const b = norm(billDesc), t = ` ${norm(txDesc).replace(/[^a-z0-9]+/g, ' ')} `;
+  const inParens = [...b.matchAll(/\(([^)]+)\)/g)].map((m) => m[1].replace(/[^a-z0-9]+/g, ' ').trim()).filter((w) => w.length >= 3);
+  const words = b.replace(/\([^)]*\)/g, ' ').split(/[^a-z0-9]+/).filter((w) => w.length >= 5 && !GENERIC.has(w));
+  return [...inParens, ...words].some((w) => t.includes(` ${w} `));
+}
+
 // Links the money that left the account to the bill it paid. Returns the bills marked as paid.
 export function matchBills(db, txIds) {
   if (!txIds.length) return [];
@@ -38,18 +51,23 @@ export function matchBills(db, txIds) {
       .all(month, addMonth(month), t.date, t.date).filter((b) => !used.has(b.id));
     const byDue = (a, b) => Math.abs(Date.parse(a.due || `${a.month}-15`) - Date.parse(t.date)) - Math.abs(Date.parse(b.due || `${b.month}-15`) - Date.parse(t.date));
     // Same value: the clearest sign. Prefer the bill of the same month, then the closest due date.
-    let hit = bills.filter((b) => Math.abs(b.amount - value) <= 0.05).sort((a, b) => (a.month === month ? -1 : 0) - (b.month === month ? -1 : 0) || byDue(a, b))[0];
-    let fromCard = false;
+    let hit = bills.filter((b) => sameValue(b.amount, value)).sort((a, b) => (a.month === month ? -1 : 0) - (b.month === month ? -1 : 0) || byDue(a, b))[0];
+    let takeBankValue = false;
     if (!hit && t.category === 'Cartões de crédito') {
       // Card bill: amounts are estimates, so match by bank instead.
       const bank = bankOf(t.description) || (/pagamento de fatura/.test(norm(t.description)) ? t.account : null);
       hit = bank && bills.filter((b) => b.category === 'Cartão' && bankOf(b.description) === bank).sort(byDue)[0];
-      fromCard = !!hit;
+      takeBankValue = !!hit;
+    }
+    if (!hit && t.category !== 'Cartões de crédito') {
+      // Same name, value up to 20% apart: take the bank's value.
+      hit = bills.filter((b) => b.category !== 'Cartão' && b.amount > 0 && Math.abs(b.amount - value) <= b.amount * 0.2 && namesMatch(b.description, t.description)).sort((a, b) => Math.abs(a.amount - value) - Math.abs(b.amount - value) || byDue(a, b))[0];
+      takeBankValue = !!hit;
     }
     if (!hit) continue;
     used.add(hit.id);
-    db.prepare('UPDATE bills SET paid = 1, tx_id = ?, amount = ? WHERE id = ?').run(t.id, fromCard ? round2(value) : hit.amount, hit.id);
-    paid.push({ id: hit.id, description: hit.description, month: hit.month, amount: fromCard ? round2(value) : hit.amount });
+    db.prepare('UPDATE bills SET paid = 1, tx_id = ?, amount = ? WHERE id = ?').run(t.id, takeBankValue ? round2(value) : hit.amount, hit.id);
+    paid.push({ id: hit.id, description: hit.description, month: hit.month, amount: takeBankValue ? round2(value) : hit.amount });
   }
   return paid;
 }
@@ -77,13 +95,15 @@ function dateFor(month, ref) {
   return month < today.slice(0, 7) ? `${month}-${last}` : `${month}-01`;
 }
 
-function findExisting(db, { type, value, month, bank, linkedCol }) {
+function findExisting(db, { type, value, month, bank, name }) {
   const sign = type === 'entrada' ? 1 : -1;
   const rows = db.prepare(`SELECT * FROM transactions WHERE type = ? AND date BETWEEN date(?, '-10 days') AND date(?, '+10 days')
       AND id NOT IN (SELECT tx_id FROM bills WHERE tx_id IS NOT NULL) AND id NOT IN (SELECT tx_id FROM incomes WHERE tx_id IS NOT NULL)
       ORDER BY date`).all(type, `${month}-01`, `${month}-28`);
-  return rows.find((t) => Math.abs(t.amount - sign * value) <= 0.05)
+  return rows.find((t) => sameValue(t.amount, sign * value))
     || (bank && rows.find((t) => t.category === 'Cartões de crédito' && (bankOf(t.description) || (/pagamento de fatura/.test(norm(t.description)) ? t.account : null)) === bank))
+    || (name && rows.filter((t) => t.date.startsWith(month) && Math.abs(sign * t.amount - value) <= value * 0.2 && namesMatch(name, t.description))
+      .sort((a, b) => Math.abs(sign * a.amount - value) - Math.abs(sign * b.amount - value))[0])
     || null;
 }
 
@@ -107,11 +127,12 @@ export function syncBill(db, before, after) {
     if (after.paid && !before?.paid) {
       if (after.tx_id) return null;
       const bank = after.category === 'Cartão' ? bankOf(after.description) : null;
-      const found = findExisting(db, { type: 'saida', value: after.amount, month: after.month, bank });
+      const found = findExisting(db, { type: 'saida', value: after.amount, month: after.month, bank, name: bank ? null : after.description });
       const id = found ? found.id : addProvisional(db, {
         date: dateFor(after.month, after.due), description: after.description, amount: -after.amount, type: 'saida', category: BILL_CAT[after.category] || 'Outros gastos',
       });
-      db.prepare('UPDATE bills SET tx_id = ? WHERE id = ?').run(id, after.id);
+      // Linked to the bank's line: the bill takes the value that really left the account.
+      db.prepare('UPDATE bills SET tx_id = ?, amount = ? WHERE id = ?').run(id, found ? round2(-found.amount) : after.amount, after.id);
       return found ? 'ligado' : 'lancado';
     }
     if (!after.paid && before?.paid) {
@@ -159,8 +180,16 @@ export function replaceProvisional(db, txIds) {
     const t = db.prepare('SELECT * FROM transactions WHERE id = ?').get(id);
     if (!t) continue;
     const p = db.prepare(`SELECT * FROM transactions WHERE origin = 'previsto' AND type = ? AND abs(amount - ?) <= 0.05
-      AND date BETWEEN date(?, '-12 days') AND date(?, '+12 days') ORDER BY abs(julianday(date) - julianday(?)) LIMIT 1`).get(t.type, t.amount, t.date, t.date, t.date);
+      AND date BETWEEN date(?, '-12 days') AND date(?, '+12 days') ORDER BY abs(julianday(date) - julianday(?)) LIMIT 1`).get(t.type, t.amount, t.date, t.date, t.date)
+      // A different value with the same name (paid with a discount): the bank's line still takes its place.
+      || db.prepare(`SELECT * FROM transactions WHERE origin = 'previsto' AND type = ? AND abs(amount - ?) <= abs(amount) * 0.2
+        AND date BETWEEN date(?, '-12 days') AND date(?, '+12 days') ORDER BY abs(amount - ?), abs(julianday(date) - julianday(?))`).all(t.type, t.amount, t.date, t.date, t.amount, t.date)
+        .find((x) => namesMatch(x.description, t.description));
     if (!p) continue;
+    if (!sameValue(p.amount, t.amount)) {
+      db.prepare('UPDATE bills SET amount = ? WHERE tx_id = ?').run(round2(Math.abs(t.amount)), p.id);
+      db.prepare('UPDATE incomes SET amount = ? WHERE tx_id = ?').run(round2(Math.abs(t.amount)), p.id);
+    }
     db.prepare('UPDATE bills SET tx_id = ? WHERE tx_id = ?').run(id, p.id);
     db.prepare('UPDATE incomes SET tx_id = ? WHERE tx_id = ?').run(id, p.id);
     db.prepare('DELETE FROM transactions WHERE id = ?').run(p.id);

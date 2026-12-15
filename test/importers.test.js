@@ -6,7 +6,7 @@ import { parseCsv, parseMoney } from '../server/importers/csv.js';
 import { parsePdfText } from '../server/importers/pdf.js';
 import { classifyAccountLine } from '../server/importers/classify.js';
 import { openDb } from '../server/db.js';
-import { markDuplicates } from '../server/importer.js';
+import { markDuplicates, preview } from '../server/importer.js';
 
 const OFX = `OFXHEADER:100
 <OFX><SIGNONMSGSRSV1><SONRS><FI><ORG>NU PAGAMENTOS S.A.<FID>260</FI></SONRS></SIGNONMSGSRSV1>
@@ -70,4 +70,12 @@ test('duplicates are found by bank id or by same day and value', () => {
   ];
   markDuplicates(db, 'account', 'Nubank', items);
   assert.deepEqual(items.map((i) => i.duplicate), [true, true, false]);
+});
+
+test('card bill: the previous bill carried over and its payment are not purchases', async () => {
+  const db = openDb(':memory:');
+  const csv = 'date,title,amount\n2026-11-10,Valor pendente do mês anterior,987.32\n2026-11-12,Pagamento recebido,-987.32\n2026-11-13,Spotify,23.90\n';
+  const p = await preview(db, Buffer.from(csv), 'Nubank_2026-12-10.csv');
+  assert.equal(p.invoice, '2026-12');
+  assert.deepEqual(p.items.map((i) => i.description), ['Spotify']);
 });

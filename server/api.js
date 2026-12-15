@@ -198,7 +198,7 @@ export function backup(db) {
   };
 }
 
-function restore(db, data) {
+export function restore(db, data) {
   if (!data || data.app !== 'financas') bad('Arquivo de backup inválido.');
   return tx(db, () => {
     for (const t of ['transactions', 'card_items', 'goals', 'bills', 'incomes', 'assets', 'budgets']) db.exec(`DELETE FROM ${t}`);
@@ -212,17 +212,18 @@ function restore(db, data) {
       db.prepare('INSERT INTO categories (name, grp, color) VALUES (?, ?, ?) ON CONFLICT(name) DO UPDATE SET grp = excluded.grp, color = excluded.color').run(c.name, c.grp, c.color);
     }
     // Ids are kept so links (caixinha of a transaction, transaction that paid a bill) survive.
-    n.transactions = run('INSERT INTO transactions (id, date, description, amount, type, category, account, ext_id, note, goal_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      data.transactions, (r) => [r.id ?? null, r.date, r.description, round2(r.amount), r.type, r.category || 'A confirmar', r.account || 'Nubank', r.ext_id || r.extId || null, r.note || null, r.goal_id ?? null]);
-    n.cards = run('INSERT INTO card_items (card, invoice, date, description, amount, category, ext_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      data.cards, (r) => [r.card, r.invoice, r.date, r.description, round2(r.amount), r.category || 'A confirmar', r.ext_id || r.extId || null]);
+    // origin keeps lines launched by Contas replaceable by the bank's; import_id keeps "desfazer importação" working.
+    n.transactions = run('INSERT INTO transactions (id, date, description, amount, type, category, account, ext_id, import_id, note, goal_id, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      data.transactions, (r) => [r.id ?? null, r.date, r.description, round2(r.amount), r.type, r.category || 'A confirmar', r.account || 'Nubank', r.ext_id || r.extId || null, r.import_id ?? null, r.note || null, r.goal_id ?? null, r.origin || null]);
+    n.cards = run('INSERT INTO card_items (id, card, invoice, date, description, amount, category, ext_id, import_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      data.cards, (r) => [r.id ?? null, r.card, r.invoice, r.date, r.description, round2(r.amount), r.category || 'A confirmar', r.ext_id || r.extId || null, r.import_id ?? null]);
     n.goals = run('INSERT INTO goals (id, name, current, target, monthly, sort) VALUES (?, ?, ?, ?, ?, ?)',
       data.goals, (r) => [r.id ?? null, r.name, r.current || 0, r.target || 0, r.monthly || 0, r.sort || 0]);
-    n.bills = run('INSERT INTO bills (month, description, category, amount, due, paid, sort, tx_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      data.bills, (r) => [r.month, r.description, r.category || 'Contas fixas', r.amount || 0, r.due || null, r.paid ? 1 : 0, r.sort || 0, r.tx_id ?? null]);
+    n.bills = run('INSERT INTO bills (id, month, description, category, amount, due, paid, sort, tx_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      data.bills, (r) => [r.id ?? null, r.month, r.description, r.category || 'Contas fixas', r.amount || 0, r.due || null, r.paid ? 1 : 0, r.sort || 0, r.tx_id ?? null]);
     run('INSERT OR REPLACE INTO budgets (category, monthly) VALUES (?, ?)', data.budgets, (r) => [r.category, r.monthly]);
-    n.incomes = run('INSERT INTO incomes (month, description, kind, amount, expected, received, note) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      data.incomes, (r) => [r.month, r.description, r.kind || null, r.amount || 0, r.expected || null, r.received ? 1 : 0, r.note || null]);
+    n.incomes = run('INSERT INTO incomes (id, month, description, kind, amount, expected, received, note, tx_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      data.incomes, (r) => [r.id ?? null, r.month, r.description, r.kind || null, r.amount || 0, r.expected || null, r.received ? 1 : 0, r.note || null, r.tx_id ?? null]);
     n.assets = run('INSERT INTO assets (name, kind, account, value, updated) VALUES (?, ?, ?, ?, ?)',
       data.assets, (r) => [r.name, r.kind || 'Bem', r.account || null, r.value || 0, r.updated || null]);
     if (data.settings) for (const [k, v] of Object.entries(data.settings)) setSetting(db, k, v);
