@@ -162,3 +162,22 @@ test('a bill is only paid by a line with the same value to the cent', () => {
   const tim = Number(ins.run('2026-12-08', 'Pagamento de boleto - TIM', -85, 'Celular').lastInsertRowid);
   assert.deepEqual(matchBills(db, [tim]).map((b) => b.description), ['Celular (TIM)']);
 });
+
+import { backup, restore } from '../server/api.js';
+
+test('restoring a backup keeps the links between Contas and Extrato', () => {
+  const db = openDb(':memory:');
+  db.prepare("INSERT INTO incomes (id, month, description, amount, received) VALUES (7, '2026-12', 'Salário', 3000, 1)").run();
+  db.prepare("INSERT INTO bills (id, month, description, amount, paid) VALUES (9, '2026-12', 'Contabilidade', 320, 1)").run();
+  syncIncome(db, { received: 0 }, db.prepare('SELECT * FROM incomes WHERE id = 7').get());
+  syncBill(db, { paid: 0 }, db.prepare('SELECT * FROM bills WHERE id = 9').get());
+  const before = backup(db);
+  const db2 = openDb(':memory:');
+  restore(db2, JSON.parse(JSON.stringify(before)));
+  const after = backup(db2);
+  for (const k of ['transactions', 'bills', 'incomes']) {
+    const strip = (rows) => rows.map(({ created_at, updated_at, ...r }) => r);
+    assert.deepEqual(strip(after[k]), strip(before[k]));
+  }
+  assert.equal(after.transactions.filter((t) => t.origin === 'previsto').length, 2);
+});
