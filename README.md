@@ -46,6 +46,7 @@ O banco fica em `data/financas.db` (ou em `DB_FILE`). Extratos, backups, o banco
 O Finanças também é um programa de PC (Electron): abre numa janela própria, fica na bandeja do Windows e pode iniciar junto com o PC.
 
 - **Instalar:** baixe `Financas-Setup-1.0.N.exe` da última versão em [Releases](https://github.com/Ygor-Santts/gestao-financeira/releases/latest) e abra.
+- **Começa com o Windows** (escondido na bandeja), para receber atualizações e manter o celular funcionando. Dá para desligar em **Iniciar com o Windows** na bandeja.
 - **Atualização automática:** cada mudança que entra no `main` vira uma versão nova em Releases (workflow **App de PC**). O app confere a cada 30 minutos, baixa sozinho e pergunta se pode reiniciar; com a janela fechada, ele se atualiza sem perguntar. Na bandeja: **Procurar atualização**.
 - **Seus dados:** ao abrir, o app procura o Finanças que já roda neste PC (o Docker, em `http://localhost:8080`). Se achar, mostra ele, com os mesmos dados. Se não achar, roda o servidor dentro do próprio app, com o banco em `%APPDATA%\Finanças\dados`. Na bandeja, **Abrir pasta de dados** mostra onde fica. Para trazer os dados do Docker, baixe um backup lá (**Mais › Backup**) e restaure no app.
 - **Celular:** com o servidor dentro do app, ele atende na porta 8080 como o Docker. A senha para entrar pelo celular aparece na bandeja, em **Usar no celular…**. No PC, a janela entra sozinha.

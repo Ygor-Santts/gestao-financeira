@@ -192,6 +192,12 @@ app.whenReady().then(async () => {
     app.exit(1);
     return;
   }
+  // Starts with Windows by default (in the tray), so updates, avisos and the phone keep working.
+  // The tray's "Iniciar com o Windows" turns it off, and that choice is kept.
+  if (app.isPackaged && !cfg.inicioAutomaticoDefinido) {
+    app.setLoginItemSettings({ openAtLogin: true, args: ['--oculto'] });
+    saveConfig({ ...cfg, inicioAutomaticoDefinido: true });
+  }
   createWindow();
   createTray(cfg);
   startUpdates();
