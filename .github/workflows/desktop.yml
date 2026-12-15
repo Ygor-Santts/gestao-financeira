@@ -44,15 +44,16 @@ jobs:
         shell: pwsh
         run: npm version "1.0.${{ github.run_number }}" --no-git-tag-version --allow-same-version
       - name: Build the installer
+        run: npx electron-builder --win --publish never
+      - name: Publish the release (main only; the installed apps update from it)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ("${{ github.event_name }}" -eq "push" -and "${{ github.ref }}" -eq "refs/heads/main") {
-            npx electron-builder --win --publish always
-          } else {
-            npx electron-builder --win --publish never
-          }
+          $v = "v1.0.${{ github.run_number }}"
+          $files = @(Get-ChildItem dist/*.exe, dist/*.blockmap, dist/latest.yml | ForEach-Object { $_.FullName })
+          gh release create $v $files --target $env:GITHUB_SHA --title "Finanças $v" --notes "Instalador do app de PC. Os apps instalados se atualizam sozinhos."
       - uses: actions/upload-artifact@v4
         with:
           name: Financas-Setup
