@@ -3,6 +3,7 @@ import {
   h, fill, money, signed, monthSwitcher, dayLabel, today, toast, sheet, field, select, ICON, TYPE,
   parseMoneyInput, moneyInputValue, confirmDialog,
 } from '../util.js';
+import { resetMonthSheet } from './limpar-mes.js';
 
 const FILTERS = [
   ['', 'Tudo'], ['saida', 'Gastou'], ['entrada', 'Entrou'], ['investimento', 'Caixinhas'], ['transferencia', 'Entre contas'],
@@ -156,6 +157,8 @@ export async function extratoView(root, state, go) {
       : h('div', { class: 'empty' },
         h('p', {}, search || type || cat ? 'Nenhum lançamento com esse filtro.' : 'Nenhum lançamento neste mês.'),
         h('a', { class: 'btn primary', href: '#/importar' }, 'Importar extrato')),
+    h('div', { class: 'reset-month' },
+      h('button', { class: 'link', onclick: () => resetMonthSheet(month, go) }, 'Limpar este mês e importar de novo')),
     h('button', { class: 'fab', 'aria-label': 'Adicionar lançamento', onclick: () => editTransaction(null, () => go()), html: ICON.plus }),
   );
 }

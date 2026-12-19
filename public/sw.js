@@ -1,10 +1,10 @@
 // Service worker: keeps the app shell available offline and receives files
 // shared from other apps (Android share sheet → "Finanças").
-const VERSION = 'v7';
+const VERSION = 'v8';
 const SHELL = [
   '/', '/styles.css', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png',
   '/js/app.js', '/js/api.js', '/js/util.js',
-  '/js/views/home.js', '/js/views/extrato.js', '/js/views/importar.js', '/js/views/contas.js', '/js/views/mais.js', '/js/views/assistente.js',
+  '/js/views/home.js', '/js/views/extrato.js', '/js/views/importar.js', '/js/views/contas.js', '/js/views/mais.js', '/js/views/assistente.js', '/js/views/limpar-mes.js',
 ];
 
 self.addEventListener('install', (e) => {

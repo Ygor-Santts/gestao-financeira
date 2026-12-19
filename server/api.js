@@ -9,6 +9,7 @@ import { assistantConfig, sendMessage, conversationView, proposalView, MODELS } 
 import { applyProposal } from './assistant/changes.js';
 import { undoBatch } from './assistant/undo.js';
 import { findDuplicates, findProblems, ignorePairs } from './assistant/checks.js';
+import { resetSummary, resetMonth, undoReset, refreshInbox } from './reset.js';
 import { reconcile, unlinkBills, applyGoal, createMonth, futureInstallments, budgetStatus, irReport, syncBill, syncIncome, candidatesFor, linkByHand, dropProvisional } from './features.js';
 
 const round2 = (n) => Math.round((n || 0) * 100) / 100;
@@ -244,6 +245,8 @@ function nextMonth(db, from, to) {
   if (r.exists) bad(`Já existem contas em ${to}.`);
   return r;
 }
+
+const hasInbox = (db) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'inbox'").get();
 
 // ---------- router ----------
 export function makeApi(db, auth, { push } = {}) {
@@ -493,6 +496,32 @@ export function makeApi(db, auth, { push } = {}) {
           if (m === 'POST' && seg[2] === 'discard') {
             db.prepare("UPDATE inbox SET status = 'descartado' WHERE id = ?").run(id);
             return send(200, { ok: true });
+          }
+          break;
+        }
+        case 'mes': {
+          // Limpar o mês: GET = what would go; POST = clear it; POST /:batch/desfazer = put it back.
+          if (seg[1] !== 'limpar') break;
+          if (m === 'GET' && !seg[2]) return send(200, resetSummary(db, q.get('month')));
+          if (m === 'POST' && /^\d+$/.test(seg[2] || '') && seg[3] === 'desfazer') {
+            const r = undoReset(db, Number(seg[2]));
+            if (hasInbox(db)) await refreshInbox(db);
+            return send(200, r);
+          }
+          if (m === 'POST' && !seg[2]) {
+            const b = await json();
+            try { makeBackup(db); } catch (e) { console.warn('backup antes de limpar o mês falhou:', e.message); }
+            const r = resetMonth(db, b.month, { extrato: b.extrato !== false, faturas: !!b.faturas, accounts: b.accounts });
+            // Files that came by e-mail have new lines again; fetch Gmail again when it is set up.
+            let email = null;
+            if (hasInbox(db)) {
+              if (b.buscarEmail !== false && mailConfigured()) {
+                db.exec('DELETE FROM mail_seen WHERE gm_id NOT IN (SELECT gm_id FROM inbox)');
+                try { await checkMail(db); } catch (e) { email = { erro: e.message }; }
+              }
+              email = { ...email, ...(await refreshInbox(db)) };
+            }
+            return send(200, { ...r, email });
           }
           break;
         }
