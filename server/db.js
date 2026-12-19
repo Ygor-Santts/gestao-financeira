@@ -100,9 +100,13 @@ function migrate(db) {
   if (!cols('transactions').includes('goal_id')) db.exec('ALTER TABLE transactions ADD COLUMN goal_id INTEGER');
   db.exec('CREATE TABLE IF NOT EXISTS budgets (category TEXT PRIMARY KEY, monthly REAL NOT NULL)');
   if (!cols('incomes').includes('tx_id')) db.exec('ALTER TABLE incomes ADD COLUMN tx_id INTEGER');
-  // 'previsto' = created by marking a bill as paid or an income as received in Contas;
-  // replaced by the bank's own line when the statement is imported.
+  // 'previsto' = written by older versions when a bill was marked as paid in Contas.
+  // No longer created: features.dropProvisional() removes them when the server starts.
   if (!cols('transactions').includes('origin')) db.exec('ALTER TABLE transactions ADD COLUMN origin TEXT');
+  // auto = 1: marked as paid/received by the statement (undoing the import reopens it);
+  // 0: marked by hand in Contas (stays marked if the bank line goes away).
+  if (!cols('bills').includes('auto')) db.exec('ALTER TABLE bills ADD COLUMN auto INTEGER');
+  if (!cols('incomes').includes('auto')) db.exec('ALTER TABLE incomes ADD COLUMN auto INTEGER');
   // Assistant (Claude): conversations, the changes it proposes, and an undo log of what was applied.
   db.exec(`
     CREATE TABLE IF NOT EXISTS assistant_convs (

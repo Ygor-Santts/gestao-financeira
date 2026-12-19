@@ -64,7 +64,8 @@ export async function editTransaction(t, onSaved) {
     const body = { type, amount: v * sign, description: desc.value, date: date.value, category: cat.value, account: account.value, note: note.value, applySimilar: similar.checked, goalId: goalSel ? (goalSel.value ? Number(goalSel.value) : null) : null };
     try {
       const r = t ? await api.put(`transactions/${t.id}`, body) : await api.post('transactions', body);
-      const paid = r.paidBills?.length ? `. Conta "${r.paidBills[0].description}" marcada como paga` : '';
+      const paid = r.paidBills?.length ? `. Conta "${r.paidBills[0].description}" marcada como paga`
+        : r.receivedIncomes?.length ? `. "${r.receivedIncomes[0].description}" marcado como recebido` : '';
       toast((t ? 'Lançamento salvo' : 'Lançamento adicionado') + paid, 'ok');
       s.close();
       onSaved();
@@ -145,14 +146,12 @@ export async function extratoView(root, state, go) {
     rows.length ? h('div', { class: 'tx-list' }, [...groups].map(([d, items]) => h('section', { class: 'day' },
       h('h3', { class: 'day-head' }, dayLabel(d)),
       h('ul', {}, items.map((r) => h('li', {},
-        h('button', { class: `tx ${TYPE[r.type].cls} ${r.origin === 'previsto' ? 'provisional' : ''}`, onclick: () => editTransaction(r, () => go()) },
+        h('button', { class: `tx ${TYPE[r.type].cls}`, onclick: () => editTransaction(r, () => go()) },
           h('span', { class: 'tx-mark', 'aria-hidden': 'true' }),
           h('span', { class: 'tx-main' },
             h('span', { class: 'tx-desc' }, r.description),
             h('span', { class: 'tx-sub' }, h('span', { class: r.category === 'A confirmar' ? 'warn' : '' }, r.category), h('span', {}, r.account)),
-            r.origin === 'previsto'
-              ? h('span', { class: 'tx-flag' }, 'Marcado em Contas, aguardando o extrato do banco')
-              : r.bill_desc || r.income_desc ? h('span', { class: 'tx-link' }, r.bill_desc ? `Pagou a conta "${r.bill_desc}"` : `Era a entrada prevista "${r.income_desc}"`) : null),
+            r.bill_desc || r.income_desc ? h('span', { class: 'tx-link' }, r.bill_desc ? `Pagou a conta "${r.bill_desc}"` : `Era a entrada prevista "${r.income_desc}"`) : null),
           h('span', { class: 'tx-amt num' }, signed(r.amount), h('small', {}, TYPE[r.type].verb)))))))))
       : h('div', { class: 'empty' },
         h('p', {}, search || type || cat ? 'Nenhum lançamento com esse filtro.' : 'Nenhum lançamento neste mês.'),

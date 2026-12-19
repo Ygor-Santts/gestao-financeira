@@ -108,33 +108,36 @@ test('the same bill is never matched twice', () => {
 
 import { syncBill, syncIncome } from '../server/features.js';
 
-test('Contas ↔ Extrato: received/paid adds a line, unmarking removes it, the bank line replaces it', () => {
+test('Contas ↔ Extrato: marking never writes in the Extrato; the statement links and marks', () => {
   const db = setup();
   const inc = Number(db.prepare("INSERT INTO incomes (month, description, kind, amount, expected, received) VALUES ('2026-12', 'Salário PJ', 'Salário PJ', 8150, '2026-12-15', 0)").run().lastInsertRowid);
   const get = () => db.prepare('SELECT * FROM incomes WHERE id = ?').get(inc);
-  const txs = () => db.prepare("SELECT date, amount, type, category, origin FROM transactions ORDER BY id").all().map((t) => ({ ...t }));
+  const count = () => db.prepare('SELECT COUNT(*) n FROM transactions').get().n;
 
+  // Marked by hand before the statement: nothing goes to the Extrato, it waits for the bank.
   let before = get();
   db.prepare('UPDATE incomes SET received = 1 WHERE id = ?').run(inc);
-  assert.equal(syncIncome(db, before, get()), 'lancado');
-  assert.deepEqual(txs(), [{ date: '2026-12-15', amount: 8150, type: 'entrada', category: 'Salário PJ', origin: 'previsto' }]);
+  assert.equal(syncIncome(db, before, get()), 'aguardando');
+  assert.equal(count(), 0);
 
-  before = get();
-  db.prepare('UPDATE incomes SET received = 0 WHERE id = ?').run(inc);
-  assert.equal(syncIncome(db, before, get()), 'removido');
-  assert.equal(txs().length, 0);
-
-  // Mark again, then import the bank statement: the bank line takes its place, still linked.
-  before = get();
-  db.prepare('UPDATE incomes SET received = 1 WHERE id = ?').run(inc);
-  syncIncome(db, before, get());
+  // The statement arrives: one line (the bank's), linked to the income that was marked.
   const r = commit(db, { kind: 'account', account: 'Nubank', format: 'ofx', items: [line('2026-12-12', 'Transferência recebida - EMPRESA', 8150, 'entrada', 'Salário PJ', { extId: 'b1' })] });
-  assert.equal(r.replaced, 1);
-  const all = txs();
-  assert.equal(all.length, 1);
-  assert.equal(all[0].origin, null);
+  assert.equal(r.receivedIncomes.length, 1);
+  assert.equal(count(), 1);
   assert.equal(get().received, 1);
   assert.equal(db.prepare('SELECT ext_id FROM transactions WHERE id = ?').get(get().tx_id).ext_id, 'b1');
+  // Undoing the import: it was marked by hand, so it stays marked, waiting again.
+  undoImport(db, r.importId);
+  assert.deepEqual({ received: get().received, tx_id: get().tx_id }, { received: 1, tx_id: null });
+
+  // Unmarked, the statement marks it by itself; undoing the import reopens it.
+  before = get();
+  db.prepare('UPDATE incomes SET received = 0 WHERE id = ?').run(inc);
+  assert.equal(syncIncome(db, before, get()), null);
+  const r2 = commit(db, { kind: 'account', account: 'Nubank', format: 'ofx', items: [line('2026-12-12', 'Transferência recebida - EMPRESA', 8150, 'entrada', 'Salário PJ', { extId: 'b1' })] });
+  assert.equal(get().received, 1);
+  undoImport(db, r2.importId);
+  assert.equal(get().received, 0);
 
   // A bill whose payment is already in the statement is linked, not added twice.
   const bill = db.prepare("SELECT * FROM bills WHERE description = 'Contabilidade 2'").get();
@@ -142,7 +145,7 @@ test('Contas ↔ Extrato: received/paid adds a line, unmarking removes it, the b
   db.prepare('UPDATE bills SET paid = 1 WHERE id = ?').run(bill.id);
   assert.equal(syncBill(db, bill, db.prepare('SELECT * FROM bills WHERE id = ?').get(bill.id)), 'ligado');
   assert.equal(db.prepare("SELECT COUNT(*) n FROM transactions WHERE type = 'saida'").get().n, 1);
-  // Unmarking a bill linked to a real bank line keeps the bank line.
+  // Unmarking a bill linked to a bank line keeps the bank line.
   const b2 = db.prepare('SELECT * FROM bills WHERE id = ?').get(bill.id);
   db.prepare('UPDATE bills SET paid = 0 WHERE id = ?').run(bill.id);
   assert.equal(syncBill(db, b2, db.prepare('SELECT * FROM bills WHERE id = ?').get(bill.id)), 'desligado');
@@ -151,6 +154,53 @@ test('Contas ↔ Extrato: received/paid adds a line, unmarking removes it, the b
   // Benefit card income never enters the account.
   const va = db.prepare("INSERT INTO incomes (month, description, kind, amount, received) VALUES ('2026-12', 'Vale alimentação', 'Alimentação', 682, 1)").run();
   assert.equal(syncIncome(db, { received: 0 }, db.prepare('SELECT * FROM incomes WHERE id = ?').get(va.lastInsertRowid)), null);
+  assert.equal(count(), 1);
+});
+
+test('a salary that came with a different value is still that salary; two parts go to the right one', () => {
+  const db = openDb(':memory:');
+  const ins = db.prepare("INSERT INTO incomes (id, month, description, kind, amount, expected, received) VALUES (?, '2026-12', ?, ?, ?, ?, 0)");
+  ins.run(1, 'Salário PJ', 'Salário PJ', 8150, '2026-12-15');
+  ins.run(2, 'Salário CLT – 1ª parte', 'Salário CLT', 3000, '2026-12-15');
+  ins.run(3, 'Salário CLT – 2ª parte', 'Salário CLT', 2960, '2026-12-30');
+  ins.run(4, '13º salário (CLT)', 'Salário CLT', 0, '2026-12-20'); // value still unknown: never guessed
+  const r = commit(db, { kind: 'account', account: 'Nubank', format: 'csv', items: [
+    line('2026-12-13', 'Transferência Recebida - SANTOS DEVELOPERS', 6150, 'entrada', 'Salário PJ'),
+    line('2026-12-15', 'Transferência recebida pelo Pix - minha conta BTG', 3012.4, 'entrada', 'Salário CLT'),
+    line('2026-12-29', 'Transferência recebida pelo Pix - minha conta BTG', 2960, 'entrada', 'Salário CLT'),
+    line('2026-12-20', 'Pix recebido - Fulano', 50, 'entrada', 'Outros recebimentos'),
+  ] });
+  const linked = Object.fromEntries(db.prepare('SELECT i.id, t.amount FROM incomes i LEFT JOIN transactions t ON t.id = i.tx_id').all().map((x) => [x.id, x.amount]));
+  assert.deepEqual(linked, { 1: 6150, 2: 3012.4, 3: 2960, 4: null });
+  assert.equal(r.receivedIncomes.length, 3);
+  // The expectation is kept; what came in is the bank line.
+  assert.equal(db.prepare('SELECT amount FROM incomes WHERE id = 1').get().amount, 8150);
+  // Money between my own accounts or in the wrong direction never marks anything.
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM transactions').get().n, 4);
+});
+
+test('linking by hand, and the lines old versions wrote from Contas', async () => {
+  const { candidatesFor, linkByHand, dropProvisional } = await import('../server/features.js');
+  const db = openDb(':memory:');
+  db.prepare("INSERT INTO bills (id, month, description, category, amount, paid) VALUES (1, '2026-12', 'Aluguel', 'Apartamento', 1500, 0)").run();
+  const ins = db.prepare("INSERT INTO transactions (date, description, amount, type, category, origin) VALUES (?, ?, ?, ?, ?, ?)");
+  const pix = Number(ins.run('2026-12-05', 'Pix enviado - Maria', -1450, 'saida', 'Pix e outros', null).lastInsertRowid);
+  ins.run('2026-12-06', 'Mercado', -80, 'saida', 'Alimentação', null);
+  const c = candidatesFor(db, 'bill', db.prepare('SELECT * FROM bills WHERE id = 1').get());
+  assert.equal(c[0].id, pix); // closest value first, even without a name match
+  assert.equal(c[0].sugerido, false);
+  linkByHand(db, 'bill', 1, pix);
+  assert.deepEqual({ ...db.prepare('SELECT paid, tx_id, amount FROM bills WHERE id = 1').get() }, { paid: 1, tx_id: pix, amount: 1500 });
+  db.prepare("INSERT INTO bills (id, month, description, amount, paid) VALUES (2, '2026-12', 'Outra', 1450, 0)").run();
+  assert.throws(() => linkByHand(db, 'bill', 2, pix), /já está ligado/);
+
+  // An old "previsto" line: removed, the income stays received and finds the bank line.
+  const prev = Number(ins.run('2026-12-15', 'Salário CLT', 3000, 'entrada', 'Salário CLT', 'previsto').lastInsertRowid);
+  const bank = Number(ins.run('2026-12-15', 'Pix recebido - BTG', 3012.4, 'entrada', 'Salário CLT', null).lastInsertRowid);
+  db.prepare("INSERT INTO incomes (id, month, description, kind, amount, received, tx_id) VALUES (1, '2026-12', 'Salário CLT', 'Salário CLT', 3000, 1, ?)").run(prev);
+  assert.deepEqual(dropProvisional(db), { removed: 1, linked: 1 });
+  assert.deepEqual({ ...db.prepare('SELECT received, tx_id FROM incomes WHERE id = 1').get() }, { received: 1, tx_id: bank });
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM transactions WHERE origin = 'previsto'").get().n, 0);
 });
 
 test('a bill is only paid by a line with the same value to the cent', () => {
@@ -167,10 +217,12 @@ import { backup, restore } from '../server/api.js';
 
 test('restoring a backup keeps the links between Contas and Extrato', () => {
   const db = openDb(':memory:');
+  const t = Number(db.prepare("INSERT INTO transactions (date, description, amount, type, category) VALUES ('2026-12-05', 'Pix', -320, 'saida', 'Contabilidade')").run().lastInsertRowid);
   db.prepare("INSERT INTO incomes (id, month, description, amount, received) VALUES (7, '2026-12', 'Salário', 3000, 1)").run();
   db.prepare("INSERT INTO bills (id, month, description, amount, paid) VALUES (9, '2026-12', 'Contabilidade', 320, 1)").run();
   syncIncome(db, { received: 0 }, db.prepare('SELECT * FROM incomes WHERE id = 7').get());
   syncBill(db, { paid: 0 }, db.prepare('SELECT * FROM bills WHERE id = 9').get());
+  assert.equal(db.prepare('SELECT tx_id FROM bills WHERE id = 9').get().tx_id, t);
   const before = backup(db);
   const db2 = openDb(':memory:');
   restore(db2, JSON.parse(JSON.stringify(before)));
@@ -179,7 +231,6 @@ test('restoring a backup keeps the links between Contas and Extrato', () => {
     const strip = (rows) => rows.map(({ created_at, updated_at, ...r }) => r);
     assert.deepEqual(strip(after[k]), strip(before[k]));
   }
-  assert.equal(after.transactions.filter((t) => t.origin === 'previsto').length, 2);
 });
 
 test('bill names: the bank line with the same name pays the bill even with a different value', async () => {
@@ -191,6 +242,7 @@ test('bill names: the bank line with the same name pays the bill even with a dif
   assert.ok(!namesMatch('Cartão Nubank', 'Pagamento de boleto - CONTA DE LUZ'));
 
   // Marked as paid in Contas, then the statement arrives with a discount: one line, the bank's.
+  // (Weeks later too: the bill waits for its line however long the statement takes.)
   const db = openDb(':memory:');
   db.prepare("INSERT INTO bills (id, month, description, category, amount, paid) VALUES (1, '2026-12', 'Faculdade (Cruzeiro do Sul)', 'Educação', 154.05, 0)").run();
   db.prepare('UPDATE bills SET paid = 1 WHERE id = 1').run();

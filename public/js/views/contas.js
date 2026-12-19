@@ -1,37 +1,66 @@
 // Contas: what you expect in the month (bills to pay and money to receive).
-// Marking one as paid/received puts it in the Extrato, which is what actually happened.
+// The Extrato is what really happened. They are never added together: importing the statement
+// marks here what was paid and received, linking each one to its bank line.
 import { api, meta } from '../api.js';
 import {
   h, fill, money, monthSwitcher, monthLabel, toast, sheet, field, select, ICON, addMonths, parseMoneyInput,
-  moneyInputValue, confirmDialog, shortDate, thisMonth,
+  moneyInputValue, confirmDialog, shortDate, thisMonth, signed,
 } from '../util.js';
 
 const RESULT = {
   bill: {
-    lancado: 'Conta paga e lançada no Extrato',
     ligado: 'Conta paga. O pagamento já estava no Extrato e ficou ligado a ela',
-    removido: 'Conta desmarcada e retirada do Extrato',
+    aguardando: 'Conta marcada como paga. Quando você importar o extrato, ela é ligada ao pagamento',
+    removido: 'Conta desmarcada',
     desligado: 'Conta desmarcada. O lançamento do banco continua no Extrato',
   },
   income: {
-    lancado: 'Recebido e lançado no Extrato',
     ligado: 'Recebido. A entrada já estava no Extrato e ficou ligada',
-    removido: 'Desmarcado e retirado do Extrato',
+    aguardando: 'Marcado como recebido. Quando você importar o extrato, ele é ligado à entrada',
+    removido: 'Desmarcado',
     desligado: 'Desmarcado. O lançamento do banco continua no Extrato',
   },
 };
 
 const tellResult = (kind, r, fallback) => toast(RESULT[kind][r?.extrato] || fallback, 'ok');
+const path = (kind) => (kind === 'bill' ? 'bills' : 'incomes');
+
+// Pick the bank line that paid the bill (or brought the income) by hand.
+async function pickLine(kind, item, onDone) {
+  let rows;
+  try { rows = await api.get(`${path(kind)}/${item.id}/candidates`); } catch (e) { toast(e.message, 'err'); return; }
+  const link = async (txId) => {
+    try {
+      await api.put(`${path(kind)}/${item.id}/link`, { txId });
+      toast(txId ? 'Ligado ao lançamento do Extrato' : 'Desligado do Extrato', 'ok');
+      s.close(); onDone();
+    } catch (e) { toast(e.message, 'err'); }
+  };
+  const s = sheet(kind === 'bill' ? 'Qual lançamento pagou?' : 'Qual lançamento é esta entrada?', h('div', { class: 'form' },
+    h('p', { class: 'muted' }, `${item.description}, ${money(item.amount)}. Lançamentos de ${kind === 'bill' ? 'saída' : 'entrada'} perto de ${monthLabel(item.month)} que ainda não estão ligados a nada.`),
+    rows.length ? h('ul', { class: 'pick-list' }, rows.map((t) => h('li', {},
+      h('button', { type: 'button', onclick: () => link(t.id) },
+        h('span', { class: 'tx-main' },
+          h('span', { class: 'tx-desc' }, t.description),
+          h('span', { class: 'tx-sub' }, h('span', {}, shortDate(t.date)), h('span', {}, t.account), t.sugerido ? h('span', { class: 'have' }, 'combina') : null)),
+        h('span', { class: 'num' }, signed(t.amount))))))
+      : h('p', { class: 'empty' }, 'Nenhum lançamento livre perto deste mês. Importe o extrato ou lance o pagamento no Extrato.'),
+    item.tx_id ? h('button', { type: 'button', class: 'btn ghost danger-text', onclick: () => link(null) }, 'Desligar do Extrato') : null));
+}
 
 // Where the item is in the Extrato, in words, with a way to get there.
-function linkNote(item, done, go) {
+function linkNote(kind, item, done, go, relink) {
   if (!done) return null;
-  if (!item.tx_date) return h('p', { class: 'link-note' }, 'Marcada antes desta versão: não está ligada a um lançamento do Extrato.');
-  const where = item.tx_origin === 'previsto'
-    ? `No Extrato em ${shortDate(item.tx_date)}, lançado por aqui. Quando você importar o extrato do banco, ele é trocado pelo lançamento do banco.`
-    : `No Extrato em ${shortDate(item.tx_date)}, ligado ao lançamento do banco.`;
-  return h('p', { class: 'link-note' }, where, ' ',
-    h('a', { href: '#/extrato', onclick: (e) => { e.preventDefault(); go({ month: item.tx_date.slice(0, 7) }, '#/extrato'); } }, 'Ver no Extrato'));
+  if (!item.tx_date) {
+    return h('p', { class: 'link-note wait' },
+      `Marcada à mão. Ainda não está no Extrato: quando você importar o extrato do banco, o app liga ${kind === 'bill' ? 'ao pagamento' : 'à entrada'} sozinho. `,
+      h('a', { href: '#', onclick: (e) => { e.preventDefault(); relink(); } }, 'Escolher o lançamento agora'));
+  }
+  const diff = item.tx_amount != null && Math.abs(Math.abs(item.tx_amount) - item.amount) >= 0.01
+    ? ` ${kind === 'bill' ? 'Saiu' : 'Entrou'} ${money(Math.abs(item.tx_amount))} (o previsto era ${money(item.amount)}).` : '';
+  return h('p', { class: 'link-note' }, `No Extrato em ${shortDate(item.tx_date)}: ${item.tx_desc}.${diff} `,
+    h('a', { href: '#/extrato', onclick: (e) => { e.preventDefault(); go({ month: item.tx_date.slice(0, 7) }, '#/extrato'); } }, 'Ver no Extrato'), ' · ',
+    h('a', { href: '#', onclick: (e) => { e.preventDefault(); relink(); } }, 'Trocar'));
 }
 
 export async function editBill(b, month, onSaved, go) {
@@ -51,15 +80,15 @@ export async function editBill(b, month, onSaved, go) {
     } catch (err) { toast(err.message, 'err'); }
   };
   const remove = async () => {
-    if (!(await confirmDialog(`Excluir a conta "${b.description}" de ${monthLabel(b.month)}?${b.paid && b.tx_origin === 'previsto' ? ' O lançamento que ela criou no Extrato também sai.' : ''}`))) return;
+    if (!(await confirmDialog(`Excluir a conta "${b.description}" de ${monthLabel(b.month)}?${b.tx_id ? ' O lançamento do banco continua no Extrato.' : ''}`))) return;
     await api.del(`bills/${b.id}`); toast('Conta excluída', 'ok'); s.close(); onSaved();
   };
   const s = sheet(b ? 'Conta a pagar' : 'Nova conta a pagar', h('form', { class: 'form', onsubmit: save },
-    b && go ? linkNote(b, b.paid, (p, hash) => { s.close(); go(p, hash); }) : null,
+    b && go ? linkNote('bill', b, b.paid, (p, hash) => { s.close(); go(p, hash); }, () => { s.close(); pickLine('bill', b, onSaved); }) : null,
     field('Descrição', desc),
     h('div', { class: 'grid2' }, field('Valor', amount), field('Vencimento', due)),
     field('Categoria', cat),
-    h('label', { class: 'check-line' }, paid, 'Já paguei (lança o pagamento no Extrato)'),
+    h('label', { class: 'check-line' }, paid, 'Já paguei (liga ao pagamento quando ele aparecer no Extrato)'),
     h('div', { class: 'row-btns' },
       b ? h('button', { type: 'button', class: 'btn ghost danger-text', onclick: remove }, 'Excluir') : null,
       h('button', { type: 'submit', class: 'btn primary' }, b ? 'Salvar' : 'Adicionar'))));
@@ -81,15 +110,15 @@ async function editIncome(i, month, onSaved, go) {
     } catch (err) { toast(err.message, 'err'); }
   };
   const remove = async () => {
-    if (!(await confirmDialog(`Excluir "${i.description}"?${i.received && i.tx_origin === 'previsto' ? ' O lançamento que ela criou no Extrato também sai.' : ''}`))) return;
+    if (!(await confirmDialog(`Excluir "${i.description}"?${i.tx_id ? ' O lançamento do banco continua no Extrato.' : ''}`))) return;
     await api.del(`incomes/${i.id}`); toast('Entrada excluída', 'ok'); s.close(); onSaved();
   };
   const s = sheet(i ? 'Valor a receber' : 'Novo valor a receber', h('form', { class: 'form', onsubmit: save },
-    i && go && !/alimenta/i.test(i.kind || '') ? linkNote(i, i.received, (p, hash) => { s.close(); go(p, hash); }) : null,
+    i && go && !/alimenta/i.test(i.kind || '') ? linkNote('income', i, i.received, (p, hash) => { s.close(); go(p, hash); }, () => { s.close(); pickLine('income', i, onSaved); }) : null,
     field('Descrição', desc),
     h('div', { class: 'grid2' }, field('Valor', amount), field('Data prevista', expected)),
     field('Tipo', kind, 'Vale alimentação fica no cartão de benefício: não entra na conta nem no Extrato.'),
-    h('label', { class: 'check-line' }, received, 'Já recebi (lança a entrada no Extrato)'),
+    h('label', { class: 'check-line' }, received, 'Já recebi (liga à entrada quando ela aparecer no Extrato)'),
     h('div', { class: 'row-btns' },
       i ? h('button', { type: 'button', class: 'btn ghost danger-text', onclick: remove }, 'Excluir') : null,
       h('button', { type: 'submit', class: 'btn primary' }, i ? 'Salvar' : 'Adicionar'))));
@@ -107,6 +136,7 @@ export async function contasView(root, state, go) {
   const cardOf = (d) => ['Nubank', 'Santander', 'Caixa'].find((c) => d.toLowerCase().includes(c.toLowerCase()));
   const inAccount = incomes.filter((i) => !/alimenta/i.test(i.kind || ''));
   const sum = (list) => list.reduce((s, x) => s + x.amount, 0);
+  const got = (list) => list.reduce((s, x) => s + (x.tx_amount != null ? Math.abs(x.tx_amount) : x.amount), 0);
   const aPagar = sum(bills.filter((b) => !b.paid));
   const aReceber = sum(inAccount.filter((i) => !i.received));
   const reload = () => go();
@@ -122,7 +152,11 @@ export async function contasView(root, state, go) {
   };
 
   const sub = (kind, x, done) => {
-    if (done && x.tx_date) return h('small', { class: 'linked' }, `${kind === 'bill' ? 'Paga' : 'Recebido'} em ${shortDate(x.tx_date)}, está no Extrato`);
+    if (done && x.tx_date) {
+      const got = x.tx_amount != null && Math.abs(Math.abs(x.tx_amount) - x.amount) >= 0.01 ? ` ${money(Math.abs(x.tx_amount))}` : '';
+      return h('small', { class: 'linked' }, `${kind === 'bill' ? 'Paga' : 'Entrou'}${got} em ${shortDate(x.tx_date)}, no Extrato`);
+    }
+    if (done && !(kind === 'income' && /alimenta/i.test(x.kind || ''))) return h('small', { class: 'warn' }, 'Marcada à mão, aguardando o extrato');
     const parts = [];
     if (kind === 'bill') {
       if (x.due) parts.push(`vence ${shortDate(x.due)}`);
@@ -163,11 +197,11 @@ export async function contasView(root, state, go) {
 
   fill(root,
     h('header', { class: 'top' }, h('h1', { class: 'sr-only' }, 'Contas do mês'), monthSwitcher(month, (mm) => go({ month: mm }))),
-    h('p', { class: 'plan-intro' }, 'O que você espera pagar e receber no mês. Ao marcar como paga ou recebida, vai para o Extrato.'),
+    h('p', { class: 'plan-intro' }, 'O que você espera pagar e receber no mês. O Extrato mostra o que aconteceu de verdade: ao importar o extrato, o app marca aqui o que já foi pago e recebido.'),
     bills.length || incomes.length ? h('dl', { class: 'plan-summary' },
       past
-        ? [h('div', {}, h('dt', {}, 'Contas pagas'), h('dd', { class: 'num' }, `${money(sum(bills.filter((b) => b.paid)))} de ${money(sum(bills))}`)),
-          h('div', {}, h('dt', {}, 'Recebido'), h('dd', { class: 'num in' }, `${money(sum(inAccount.filter((i) => i.received)))} de ${money(sum(inAccount))}`))]
+        ? [h('div', {}, h('dt', {}, 'Contas pagas'), h('dd', { class: 'num' }, `${money(got(bills.filter((b) => b.paid)))} de ${money(sum(bills))}`)),
+          h('div', {}, h('dt', {}, 'Recebido'), h('dd', { class: 'num in' }, `${money(got(inAccount.filter((i) => i.received)))} de ${money(sum(inAccount))}`))]
         : [h('div', {}, h('dt', {}, 'Falta pagar'), h('dd', { class: 'num out' }, money(aPagar))),
           h('div', {}, h('dt', {}, 'Falta receber'), h('dd', { class: 'num in' }, money(aReceber))),
           month === cur ? h('div', { class: 'main' }, h('dt', {}, 'Na conta no fim do mês'), h('dd', { class: 'num have' }, money(o.previsao.fimDoMes))) : null]) : null,

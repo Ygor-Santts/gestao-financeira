@@ -6,7 +6,9 @@ import { extname, join, normalize } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { openDb } from './db.js';
+import { openDb, getSetting, setSetting } from './db.js';
+import { dropProvisional, reconcile } from './features.js';
+import { makeBackup } from './backup.js';
 import { initAuth } from './auth.js';
 import { makeApi } from './api.js';
 import { initPush } from './push/index.js';
@@ -96,6 +98,20 @@ export const DEFAULT_DB_FILE = fileURLToPath(new URL('../data/financas.db', impo
 export function startServer(opts = {}) {
   const port = opts.port ?? (Number(process.env.PORT) || 8080);
   const db = openDb(opts.dbFile || process.env.DB_FILE || DEFAULT_DB_FILE);
+  // Older versions wrote a line in the Extrato when a bill was marked in Contas. The Extrato now
+  // only has what the bank shows: those lines go (after a backup), the bills stay marked.
+  if (db.prepare("SELECT 1 FROM transactions WHERE origin = 'previsto' LIMIT 1").get()) {
+    try { makeBackup(db); } catch (e) { console.warn('backup antes de limpar os lançamentos de Contas falhou:', e.message); }
+    const r = dropProvisional(db);
+    console.log(`Contas ↔ Extrato: ${r.removed} lançamentos escritos por Contas removidos, ${r.linked} ligados ao banco.`);
+  }
+  // Once: link what is already in the Extrato to the bills and incomes still waiting for it, as an import would.
+  if (!getSetting(db, 'contas_conciliadas_v1')) {
+    const ids = db.prepare("SELECT id FROM transactions WHERE date >= date('now', '-120 days')").all().map((t) => t.id);
+    const r = reconcile(db, ids);
+    setSetting(db, 'contas_conciliadas_v1', new Date().toISOString());
+    if (r.paidBills.length || r.receivedIncomes.length) console.log(`Contas ↔ Extrato: ${r.paidBills.length} contas e ${r.receivedIncomes.length} entradas ligadas ao Extrato.`);
+  }
   const auth = initAuth(db, opts.password ?? process.env.FINANCAS_SENHA ?? '');
   if (!auth.configured) console.warn('FINANCAS_SENHA não definida: ninguém consegue entrar até ela ser configurada.');
   initMail(db);

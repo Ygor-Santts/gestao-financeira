@@ -16,7 +16,7 @@ A regra central do app: **dinheiro que vai para a caixinha ou para outra conta s
 - **Início**: quanto você tem hoje (conta + caixinhas), um resumo do mês em uma frase, previsão até o fim do mês, caixinhas, gastos por categoria e o ano.
 - **Extrato**: lançamentos do mês por dia, com busca e filtros. Toque em um lançamento para corrigir tipo, categoria, valor ou data.
 - **Importar**: envie o arquivo do banco (ou compartilhe direto do app do banco pelo Android). O app sugere tipo e categoria, aprende com as suas correções e deixa de fora o que já foi lançado. Cada importação pode ser desfeita.
-- **Contas**: contas a pagar e entradas previstas do mês, com marcação de pago/recebido e criação do mês seguinte.
+- **Contas**: o que você espera pagar e receber no mês (a previsão). O Extrato é o que aconteceu: ao importar o extrato, o app liga cada pagamento e cada entrada à conta ou ao salário previsto e marca como pago/recebido, sem lançar nada duas vezes. Marcar à mão não escreve no Extrato: a conta fica aguardando o extrato, ou você escolhe o lançamento que a pagou. Também cria o mês seguinte.
 - **Assistente (Claude)**: diga, escrevendo ou falando, o que está errado ("essa compra está duas vezes", "a parcela do carro está no mês errado") e o Claude procura nos dados, explica e prepara a correção. Nada muda sem você aplicar, e cada aplicação pode ser desfeita.
 - **Mais**: caixinhas e metas, patrimônio, faturas dos cartões por categoria, mês a mês, backup e ajustes.
 

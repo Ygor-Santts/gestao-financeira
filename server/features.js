@@ -1,7 +1,6 @@
 // Automations on top of the data: bills paid by the statement, card installments still
 // to come, category limits, caixinhas moved by the statement and the income tax summary.
-import { tx, getSetting } from './db.js';
-import { now } from './clock.js';
+import { tx } from './db.js';
 
 const round2 = (n) => Math.round((n || 0) * 100) / 100;
 // Same value to the cent. A looser margin linked an iFood of R$ 84,95 to a R$ 85,00 phone bill.
@@ -30,7 +29,9 @@ function bankOf(text) {
 // The bill's name in the bank line: "Faculdade (Cruzeiro do Sul)" ↔ "Pix - CRUZEIRO DO SUL EDUCACIONAL",
 // "Celular (TIM)" ↔ "Pix - TIM S A", "Contabilidade 2" ↔ "Pix - SOCIAL CONTABILIDADE". Used when the value
 // differs (discount for paying early, a few cents of rounding) so the payment is not counted twice.
-const GENERIC = new Set(['conta', 'contas', 'cartao', 'parcela', 'fixas', 'gastos', 'extras', 'pagamento', 'boleto', 'transferencia', 'tarifa']);
+const GENERIC = new Set(['conta', 'contas', 'cartao', 'parcela', 'fixas', 'gastos', 'extras', 'pagamento', 'boleto', 'transferencia', 'tarifa',
+  // Bank names and words every bank line has: "Tarifa da conta Caixa" is not "Caixa – Débito – Autozone".
+  'caixa', 'nubank', 'santander', 'bradesco', 'inter', 'debito', 'credito', 'compra', 'enviado', 'enviada', 'recebido', 'recebida', 'salario']);
 export function namesMatch(billDesc, txDesc) {
   const b = norm(billDesc), t = ` ${norm(txDesc).replace(/[^a-z0-9]+/g, ' ')} `;
   const inParens = [...b.matchAll(/\(([^)]+)\)/g)].map((m) => m[1].replace(/[^a-z0-9]+/g, ' ').trim()).filter((w) => w.length >= 3);
@@ -38,81 +39,154 @@ export function namesMatch(billDesc, txDesc) {
   return [...inParens, ...words].some((w) => t.includes(` ${w} `));
 }
 
-// Links the money that left the account to the bill it paid. Returns the bills marked as paid.
-export function matchBills(db, txIds) {
-  if (!txIds.length) return [];
-  const paid = [];
-  const used = new Set();
-  const txs = db.prepare(`SELECT * FROM transactions WHERE id IN (${txIds.map(() => '?').join(',')}) AND type = 'saida' AND amount < 0 ORDER BY date`).all(...txIds);
-  for (const t of txs) {
-    const value = -t.amount;
-    const month = t.date.slice(0, 7);
-    const bills = db.prepare(`SELECT * FROM bills WHERE paid = 0 AND (month = ? OR month = ? OR (due IS NOT NULL AND due BETWEEN date(?, '-10 days') AND date(?, '+15 days')))`)
-      .all(month, addMonth(month), t.date, t.date).filter((b) => !used.has(b.id));
-    const byDue = (a, b) => Math.abs(Date.parse(a.due || `${a.month}-15`) - Date.parse(t.date)) - Math.abs(Date.parse(b.due || `${b.month}-15`) - Date.parse(t.date));
-    // Same value: the clearest sign. Prefer the bill of the same month, then the closest due date.
-    let hit = bills.filter((b) => sameValue(b.amount, value)).sort((a, b) => (a.month === month ? -1 : 0) - (b.month === month ? -1 : 0) || byDue(a, b))[0];
-    let takeBankValue = false;
-    if (!hit && t.category === 'Cartões de crédito') {
-      // Card bill: amounts are estimates, so match by bank instead.
-      const bank = bankOf(t.description) || (/pagamento de fatura/.test(norm(t.description)) ? t.account : null);
-      hit = bank && bills.filter((b) => b.category === 'Cartão' && bankOf(b.description) === bank).sort(byDue)[0];
-      takeBankValue = !!hit;
-    }
-    if (!hit && t.category !== 'Cartões de crédito') {
-      // Same name, value up to 20% apart: take the bank's value.
-      hit = bills.filter((b) => b.category !== 'Cartão' && b.amount > 0 && Math.abs(b.amount - value) <= b.amount * 0.2 && namesMatch(b.description, t.description)).sort((a, b) => Math.abs(a.amount - value) - Math.abs(b.amount - value) || byDue(a, b))[0];
-      takeBankValue = !!hit;
-    }
-    if (!hit) continue;
-    used.add(hit.id);
-    db.prepare('UPDATE bills SET paid = 1, tx_id = ?, amount = ? WHERE id = ?').run(t.id, takeBankValue ? round2(value) : hit.amount, hit.id);
-    paid.push({ id: hit.id, description: hit.description, month: hit.month, amount: takeBankValue ? round2(value) : hit.amount });
+// ---------- Contas ↔ Extrato ----------
+// Contas is what you expect to pay and receive; the Extrato is what really happened in the bank.
+// They are never added together: a bill or an expected income is only *linked* to the bank line
+// that paid or received it. Importing the statement links them by itself; marking one in Contas
+// links it to a line that is already there or, if the bank hasn't shown it yet, just marks it and
+// waits for the statement. Nothing is ever written in the Extrato from Contas.
+const days = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 86400000);
+const isBenefit = (i) => /alimenta/i.test(i.kind || ''); // benefit card: never enters the account
+const cardBankOf = (t) => bankOf(t.description) || (/pagamento de fatura/.test(norm(t.description)) ? t.account : null);
+const LINKED = 'id IN (SELECT tx_id FROM bills WHERE tx_id IS NOT NULL) OR id IN (SELECT tx_id FROM incomes WHERE tx_id IS NOT NULL)';
+
+// How well a bank line that left the account fits a bill: 0 = same value to the cent,
+// 1 = the card bill of the same bank (card bills are estimates), 2 = same name with up to 20%
+// of difference (discount for paying early, rounding). null = it is not this bill.
+function billScore(t, b) {
+  if (t.type !== 'saida' || t.amount >= 0) return null;
+  const month = t.date.slice(0, 7);
+  // The bill's own month, around its due date, or next month's bill paid in the last days of this one.
+  const near = b.month === month || (b.due ? days(b.due, t.date) >= -10 && days(b.due, t.date) <= 15
+    : b.month === addMonth(month) && Number(t.date.slice(8, 10)) >= 20);
+  if (!near) return null;
+  const value = -t.amount;
+  if (b.amount > 0 && sameValue(b.amount, value)) return 0;
+  if (t.category === 'Cartões de crédito') {
+    const bank = cardBankOf(t);
+    return bank && b.category === 'Cartão' && bankOf(b.description) === bank ? 1 : null;
   }
-  return paid;
+  if (b.category !== 'Cartão' && b.amount > 0 && Math.abs(b.amount - value) <= b.amount * 0.2 && namesMatch(b.description, t.description)) return 2;
+  return null;
 }
 
-// When a payment is deleted (or its import undone) its bill goes back to unpaid,
-// and an income goes back to "not received".
+// The same for money that came in and an expected income. 1 = the line's category is the
+// income's kind (Salário PJ, Salário CLT) with up to 40% of difference: a salary that came
+// a bit different from what was expected is still that salary.
+function incomeScore(t, i) {
+  if (t.type !== 'entrada' || t.amount <= 0 || isBenefit(i) || !(i.amount > 0)) return null;
+  const near = i.month === t.date.slice(0, 7) || (i.expected && Math.abs(days(i.expected, t.date)) <= 12);
+  if (!near) return null;
+  const diff = Math.abs(i.amount - t.amount);
+  if (sameValue(i.amount, t.amount)) return 0;
+  if (i.kind && i.kind === t.category && diff <= i.amount * 0.4) return 1;
+  if (diff <= i.amount * 0.2 && namesMatch(i.description, t.description)) return 2;
+  return null;
+}
+
+const planDate = (x) => x.due || x.expected || `${x.month}-15`;
+const planValue = (x) => x.amount || 0;
+// Best by score, then the same month, then the closest value, then the closest date.
+const rank = (t, score) => (a, b) => score(t, a) - score(t, b)
+  || (b.month === t.date.slice(0, 7)) - (a.month === t.date.slice(0, 7))
+  || Math.abs(planValue(a) - Math.abs(t.amount)) - Math.abs(planValue(b) - Math.abs(t.amount))
+  || Math.abs(days(planDate(a), t.date)) - Math.abs(days(planDate(b), t.date));
+
+function linkBill(db, b, t, score) {
+  // Linked to the bank's line: the bill takes the value that really left the account.
+  const amount = score > 0 ? round2(-t.amount) : b.amount;
+  db.prepare('UPDATE bills SET paid = 1, tx_id = ?, amount = ?, auto = ? WHERE id = ?').run(t.id, amount, b.paid ? 0 : 1, b.id);
+  return { id: b.id, description: b.description, month: b.month, amount };
+}
+
+function linkIncome(db, i, t) {
+  db.prepare('UPDATE incomes SET received = 1, tx_id = ?, auto = ? WHERE id = ?').run(t.id, i.received ? 0 : 1, i.id);
+  return { id: i.id, description: i.description, month: i.month, amount: round2(t.amount), expected: i.amount };
+}
+
+// Links new bank lines (an import, a line typed in the Extrato) to the bills and incomes still
+// waiting for one, whether they are open or were already marked by hand.
+export function reconcile(db, txIds) {
+  return tx(db, () => reconcileNow(db, txIds));
+}
+
+function reconcileNow(db, txIds) {
+  const out = { paidBills: [], receivedIncomes: [] };
+  if (!txIds.length) return out;
+  const txs = db.prepare(`SELECT * FROM transactions WHERE id IN (${txIds.map(() => '?').join(',')}) AND type IN ('saida', 'entrada') AND NOT (${LINKED}) ORDER BY date, id`).all(...txIds);
+  if (!txs.length) return out;
+  const bills = db.prepare('SELECT * FROM bills WHERE tx_id IS NULL').all();
+  const incomes = db.prepare('SELECT * FROM incomes WHERE tx_id IS NULL').all();
+  for (const t of txs) {
+    if (t.type === 'saida') {
+      const hit = bills.filter((b) => billScore(t, b) != null).sort(rank(t, billScore))[0];
+      if (!hit) continue;
+      out.paidBills.push(linkBill(db, hit, t, billScore(t, hit)));
+      bills.splice(bills.indexOf(hit), 1);
+    } else {
+      const hit = incomes.filter((i) => incomeScore(t, i) != null).sort(rank(t, incomeScore))[0];
+      if (!hit) continue;
+      out.receivedIncomes.push(linkIncome(db, hit, t));
+      incomes.splice(incomes.indexOf(hit), 1);
+    }
+  }
+  return out;
+}
+
+// Kept for the callers that only care about bills.
+export const matchBills = (db, txIds) => reconcile(db, txIds).paidBills;
+
+// When a bank line is deleted (or its import undone) the bill or income it was linked to goes
+// back to how it was before: open if the statement marked it, still marked if you marked it.
 export function unlinkBills(db, txIds) {
   if (!txIds.length) return;
   const q = txIds.map(() => '?').join(',');
-  db.prepare(`UPDATE bills SET paid = 0, tx_id = NULL WHERE tx_id IN (${q})`).run(...txIds);
-  db.prepare(`UPDATE incomes SET received = 0, tx_id = NULL WHERE tx_id IN (${q})`).run(...txIds);
+  db.prepare(`UPDATE bills SET paid = CASE WHEN auto = 0 THEN paid ELSE 0 END, auto = 0, tx_id = NULL WHERE tx_id IN (${q})`).run(...txIds);
+  db.prepare(`UPDATE incomes SET received = CASE WHEN auto = 0 THEN received ELSE 0 END, auto = 0, tx_id = NULL WHERE tx_id IN (${q})`).run(...txIds);
 }
 
-// ---------- Contas ↔ Extrato ----------
-// Marking a bill as paid (or an income as received) puts it in the statement. If the
-// statement already has that money, it is linked instead of added twice.
-const BILL_CAT = { Cartão: 'Cartões de crédito', Apartamento: 'Moradia', Contabilidade: 'Contabilidade', Família: 'Família', Pai: 'Família', Educação: 'Educação', 'Gastos extras': 'Compras', 'Contas fixas': 'Outros gastos' };
-const INCOME_CAT = { 'Salário PJ': 'Salário PJ', 'Salário CLT': 'Salário CLT' };
-
-function dateFor(month, ref) {
-  const today = now().date;
-  if (today.startsWith(month)) return ref && ref.startsWith(month) && ref <= today ? ref : today;
-  if (ref && ref.startsWith(month)) return ref;
-  const last = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7), 0)).getUTCDate();
-  return month < today.slice(0, 7) ? `${month}-${last}` : `${month}-01`;
+// Bank lines that could be the payment of a bill (kind 'bill') or an expected income ('income'),
+// best first. matchOnly: only those the app would link by itself.
+export function candidatesFor(db, kind, item, { matchOnly = false, limit = 12 } = {}) {
+  const type = kind === 'bill' ? 'saida' : 'entrada';
+  const score = kind === 'bill' ? billScore : incomeScore;
+  const rows = db.prepare(`SELECT * FROM transactions WHERE type = ? AND NOT (${LINKED})
+      AND date BETWEEN date(?, '-25 days') AND date(?, '+45 days') ORDER BY date`).all(type, `${item.month}-01`, `${item.month}-01`);
+  const scored = rows.map((t) => ({ t, s: score(t, item) }));
+  const ok = scored.filter((x) => x.s != null).sort((a, b) => a.s - b.s
+    || Math.abs(Math.abs(a.t.amount) - planValue(item)) - Math.abs(Math.abs(b.t.amount) - planValue(item))
+    || Math.abs(days(a.t.date, planDate(item))) - Math.abs(days(b.t.date, planDate(item))));
+  if (matchOnly) return ok.map((x) => x.t);
+  // Then the others of the same month, closest value first, so you can link by hand.
+  const rest = scored.filter((x) => x.s == null && x.t.date.startsWith(item.month))
+    .sort((a, b) => Math.abs(Math.abs(a.t.amount) - planValue(item)) - Math.abs(Math.abs(b.t.amount) - planValue(item)));
+  return [...ok, ...rest].slice(0, limit).map((x) => ({ ...x.t, sugerido: x.s != null }));
 }
 
-function findExisting(db, { type, value, month, bank, name }) {
-  const sign = type === 'entrada' ? 1 : -1;
-  const rows = db.prepare(`SELECT * FROM transactions WHERE type = ? AND date BETWEEN date(?, '-10 days') AND date(?, '+10 days')
-      AND id NOT IN (SELECT tx_id FROM bills WHERE tx_id IS NOT NULL) AND id NOT IN (SELECT tx_id FROM incomes WHERE tx_id IS NOT NULL)
-      ORDER BY date`).all(type, `${month}-01`, `${month}-28`);
-  return rows.find((t) => sameValue(t.amount, sign * value))
-    || (bank && rows.find((t) => t.category === 'Cartões de crédito' && (bankOf(t.description) || (/pagamento de fatura/.test(norm(t.description)) ? t.account : null)) === bank))
-    || (name && rows.filter((t) => t.date.startsWith(month) && Math.abs(sign * t.amount - value) <= value * 0.2 && namesMatch(name, t.description))
-      .sort((a, b) => Math.abs(sign * a.amount - value) - Math.abs(sign * b.amount - value))[0])
-    || null;
+// Links a bill or an income to a bank line you picked (or unlinks it with txId = null).
+export function linkByHand(db, kind, id, txId) {
+  return tx(db, () => {
+    const table = kind === 'bill' ? 'bills' : 'incomes';
+    const done = kind === 'bill' ? 'paid' : 'received';
+    const item = db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(id);
+    if (!item) throw new Error('Não encontrado.');
+    if (txId == null) {
+      db.prepare(`UPDATE ${table} SET tx_id = NULL, auto = 0 WHERE id = ?`).run(id);
+      return db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(id);
+    }
+    const t = db.prepare('SELECT * FROM transactions WHERE id = ?').get(txId);
+    if (!t) throw new Error('Lançamento não encontrado.');
+    const other = db.prepare(`SELECT 'bill' k, id, description FROM bills WHERE tx_id = ? UNION ALL SELECT 'income', id, description FROM incomes WHERE tx_id = ?`).all(txId, txId)
+      .find((o) => !(o.k === kind && o.id === id));
+    if (other) throw new Error(`Esse lançamento já está ligado a "${other.description}".`);
+    // The expected value is kept: Contas shows what really left or came in next to it.
+    db.prepare(`UPDATE ${table} SET ${done} = 1, tx_id = ?, auto = 0 WHERE id = ?`).run(txId, id);
+    return db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(id);
+  });
 }
 
-function addProvisional(db, { date, description, amount, type, category }) {
-  const r = db.prepare("INSERT INTO transactions (date, description, amount, type, category, account, origin, note) VALUES (?, ?, ?, ?, ?, ?, 'previsto', ?)")
-    .run(date, description, round2(amount), type, category, getSetting(db, 'conta_padrao', 'Nubank'), 'Lançado pela tela Contas; troca sozinho pelo lançamento do banco quando você importar o extrato.');
-  return Number(r.lastInsertRowid);
-}
-
+// Lines written in the Extrato by older versions when a bill was marked in Contas ("previsto").
+// Removes them: the bill or income stays marked and is linked to the bank's line when there is one.
 function dropLinked(db, txId) {
   if (!txId) return null;
   const t = db.prepare('SELECT origin FROM transactions WHERE id = ?').get(txId);
@@ -120,83 +194,61 @@ function dropLinked(db, txId) {
   return 'desligado';
 }
 
-// before/after: the bill row before and after the change. Returns what happened in the statement.
-export function syncBill(db, before, after) {
+export function dropProvisional(db) {
   return tx(db, () => {
-    if (!after) return dropLinked(db, before?.tx_id); // bill deleted
-    if (after.paid && !before?.paid) {
+    const rows = db.prepare("SELECT id FROM transactions WHERE origin = 'previsto'").all();
+    if (!rows.length) return { removed: 0, linked: 0 };
+    const ids = rows.map((r) => r.id);
+    const q = ids.map(() => '?').join(',');
+    const bills = db.prepare(`SELECT id FROM bills WHERE tx_id IN (${q})`).all(...ids).map((r) => r.id);
+    const incomes = db.prepare(`SELECT id FROM incomes WHERE tx_id IN (${q})`).all(...ids).map((r) => r.id);
+    db.prepare(`UPDATE bills SET tx_id = NULL, auto = 0 WHERE tx_id IN (${q})`).run(...ids);
+    db.prepare(`UPDATE incomes SET tx_id = NULL, auto = 0 WHERE tx_id IN (${q})`).run(...ids);
+    db.prepare(`DELETE FROM transactions WHERE id IN (${q})`).run(...ids);
+    let linked = 0;
+    for (const id of bills) {
+      const b = db.prepare('SELECT * FROM bills WHERE id = ?').get(id);
+      const t = candidatesFor(db, 'bill', b, { matchOnly: true })[0];
+      if (t) { linkBill(db, b, t, billScore(t, b)); linked++; }
+    }
+    for (const id of incomes) {
+      const i = db.prepare('SELECT * FROM incomes WHERE id = ?').get(id);
+      const t = candidatesFor(db, 'income', i, { matchOnly: true })[0];
+      if (t) { linkIncome(db, i, t); linked++; }
+    }
+    return { removed: ids.length, linked };
+  });
+}
+
+// Marking/unmarking in Contas. before/after: the row before and after the change.
+// Returns what happened: 'ligado' (linked to the bank line already in the Extrato),
+// 'aguardando' (marked; it is linked when the statement arrives), 'desligado' (unmarked;
+// the bank line stays in the Extrato) or 'removido' (an old line written by Contas was removed).
+function syncPlan(db, kind, before, after) {
+  const table = kind === 'bill' ? 'bills' : 'incomes';
+  const done = kind === 'bill' ? 'paid' : 'received';
+  return tx(db, () => {
+    if (!after) return dropLinked(db, before?.tx_id); // deleted
+    if (kind === 'income' && isBenefit(after)) return null;
+    if (after[done] && !before?.[done]) {
       if (after.tx_id) return null;
-      const bank = after.category === 'Cartão' ? bankOf(after.description) : null;
-      const found = findExisting(db, { type: 'saida', value: after.amount, month: after.month, bank, name: bank ? null : after.description });
-      const id = found ? found.id : addProvisional(db, {
-        date: dateFor(after.month, after.due), description: after.description, amount: -after.amount, type: 'saida', category: BILL_CAT[after.category] || 'Outros gastos',
-      });
-      // Linked to the bank's line: the bill takes the value that really left the account.
-      db.prepare('UPDATE bills SET tx_id = ?, amount = ? WHERE id = ?').run(id, found ? round2(-found.amount) : after.amount, after.id);
-      return found ? 'ligado' : 'lancado';
+      const t = candidatesFor(db, kind, after, { matchOnly: true })[0];
+      if (!t) { db.prepare(`UPDATE ${table} SET auto = 0 WHERE id = ?`).run(after.id); return 'aguardando'; }
+      if (kind === 'bill') linkBill(db, { ...after, paid: 1 }, t, billScore(t, after));
+      else linkIncome(db, { ...after, received: 1 }, t);
+      return 'ligado';
     }
-    if (!after.paid && before?.paid) {
+    if (!after[done] && before?.[done]) {
       const r = dropLinked(db, after.tx_id);
-      db.prepare('UPDATE bills SET tx_id = NULL WHERE id = ?').run(after.id);
+      db.prepare(`UPDATE ${table} SET tx_id = NULL, auto = 0 WHERE id = ?`).run(after.id);
       return r;
-    }
-    if (after.paid && after.tx_id) {
-      // Keep a provisional line in step with the bill's value and name.
-      db.prepare("UPDATE transactions SET amount = ?, description = ? WHERE id = ? AND origin = 'previsto'").run(-round2(after.amount), after.description, after.tx_id);
     }
     return null;
   });
 }
 
-export function syncIncome(db, before, after) {
-  return tx(db, () => {
-    if (!after) return dropLinked(db, before?.tx_id);
-    if (/alimenta/i.test(after.kind || '')) return null; // benefit card: never enters the account
-    if (after.received && !before?.received) {
-      if (after.tx_id || !after.amount) return null;
-      const found = findExisting(db, { type: 'entrada', value: after.amount, month: after.month });
-      const id = found ? found.id : addProvisional(db, {
-        date: dateFor(after.month, after.expected), description: after.description, amount: after.amount, type: 'entrada', category: INCOME_CAT[after.kind] || 'Outros recebimentos',
-      });
-      db.prepare('UPDATE incomes SET tx_id = ? WHERE id = ?').run(id, after.id);
-      return found ? 'ligado' : 'lancado';
-    }
-    if (!after.received && before?.received) {
-      const r = dropLinked(db, after.tx_id);
-      db.prepare('UPDATE incomes SET tx_id = NULL WHERE id = ?').run(after.id);
-      return r;
-    }
-    if (after.received && after.tx_id) {
-      db.prepare("UPDATE transactions SET amount = ?, description = ? WHERE id = ? AND origin = 'previsto'").run(round2(after.amount), after.description, after.tx_id);
-    }
-    return null;
-  });
-}
-
-// Imported bank lines take the place of provisional ones with the same value (±12 days).
-export function replaceProvisional(db, txIds) {
-  let replaced = 0;
-  for (const id of txIds) {
-    const t = db.prepare('SELECT * FROM transactions WHERE id = ?').get(id);
-    if (!t) continue;
-    const p = db.prepare(`SELECT * FROM transactions WHERE origin = 'previsto' AND type = ? AND abs(amount - ?) <= 0.05
-      AND date BETWEEN date(?, '-12 days') AND date(?, '+12 days') ORDER BY abs(julianday(date) - julianday(?)) LIMIT 1`).get(t.type, t.amount, t.date, t.date, t.date)
-      // A different value with the same name (paid with a discount): the bank's line still takes its place.
-      || db.prepare(`SELECT * FROM transactions WHERE origin = 'previsto' AND type = ? AND abs(amount - ?) <= abs(amount) * 0.2
-        AND date BETWEEN date(?, '-12 days') AND date(?, '+12 days') ORDER BY abs(amount - ?), abs(julianday(date) - julianday(?))`).all(t.type, t.amount, t.date, t.date, t.amount, t.date)
-        .find((x) => namesMatch(x.description, t.description));
-    if (!p) continue;
-    if (!sameValue(p.amount, t.amount)) {
-      db.prepare('UPDATE bills SET amount = ? WHERE tx_id = ?').run(round2(Math.abs(t.amount)), p.id);
-      db.prepare('UPDATE incomes SET amount = ? WHERE tx_id = ?').run(round2(Math.abs(t.amount)), p.id);
-    }
-    db.prepare('UPDATE bills SET tx_id = ? WHERE tx_id = ?').run(id, p.id);
-    db.prepare('UPDATE incomes SET tx_id = ? WHERE tx_id = ?').run(id, p.id);
-    db.prepare('DELETE FROM transactions WHERE id = ?').run(p.id);
-    replaced++;
-  }
-  return replaced;
-}
+export const syncBill = (db, before, after) => syncPlan(db, 'bill', before, after);
+export const syncIncome = (db, before, after) => syncPlan(db, 'income', before, after);
 
 // Bills for a new month from the previous one. One-off "Gastos extras" are not repeated;
 // card bills use the installments already committed when they are higher than last month.
