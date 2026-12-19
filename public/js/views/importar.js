@@ -140,7 +140,11 @@ function reviewView(root, m, go, goals = []) {
     try {
       const r = await api.post('import/commit', p);
       pending = null;
-      const paid = r.paidBills?.length ? `. ${r.paidBills.length === 1 ? `Conta "${r.paidBills[0].description}" marcada como paga` : `${r.paidBills.length} contas marcadas como pagas`}` : '';
+      // What the statement marked in Contas.
+      const nb = r.paidBills?.length || 0, ni = r.receivedIncomes?.length || 0;
+      const marked = [nb ? (nb === 1 ? `conta "${r.paidBills[0].description}" paga` : `${nb} contas pagas`) : '',
+        ni ? (ni === 1 ? `"${r.receivedIncomes[0].description}" recebido` : `${ni} entradas recebidas`) : ''].filter(Boolean);
+      const paid = marked.length ? `. Em Contas: ${marked.join(' e ')}` : '';
       toast(`${r.added} ${r.added === 1 ? 'lançamento importado' : 'lançamentos importados'}${r.skipped ? `, ${r.skipped} já existiam` : ''}${paid}`, 'ok');
       location.hash = isCard ? `#/cartoes?invoice=${p.invoice}&card=${encodeURIComponent(p.account)}` : '#/extrato';
     } catch (e) { toast(e.message, 'err'); commitBtn.disabled = false; }

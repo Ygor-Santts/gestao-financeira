@@ -9,7 +9,7 @@ import { assistantConfig, sendMessage, conversationView, proposalView, MODELS } 
 import { applyProposal } from './assistant/changes.js';
 import { undoBatch } from './assistant/undo.js';
 import { findDuplicates, findProblems, ignorePairs } from './assistant/checks.js';
-import { matchBills, unlinkBills, applyGoal, createMonth, futureInstallments, budgetStatus, irReport, syncBill, syncIncome } from './features.js';
+import { reconcile, unlinkBills, applyGoal, createMonth, futureInstallments, budgetStatus, irReport, syncBill, syncIncome, candidatesFor, linkByHand, dropProvisional } from './features.js';
 
 const round2 = (n) => Math.round((n || 0) * 100) / 100;
 const MONTH = /^\d{4}-\d{2}$/;
@@ -58,7 +58,8 @@ function overview(db, month) {
   const bills = db.prepare('SELECT * FROM bills WHERE month = ? ORDER BY paid, due IS NULL, due, sort, id').all(month);
   const incomes = db.prepare('SELECT * FROM incomes WHERE month = ? ORDER BY received, expected IS NULL, expected, id').all(month);
   const faltaPagar = round2(bills.filter((b) => !b.paid).reduce((s, b) => s + b.amount, 0));
-  const aReceber = round2(incomes.filter((i) => !i.received && !/alimenta/i.test(i.kind || '')).reduce((s, i) => s + i.amount, 0));
+  const inAccount = incomes.filter((i) => !/alimenta/i.test(i.kind || ''));
+  const aReceber = round2(inAccount.filter((i) => !i.received).reduce((s, i) => s + i.amount, 0));
   const categorias = db.prepare(`SELECT t.category, -SUM(t.amount) AS total, COALESCE(c.color, '#a8a29e') AS color
       FROM transactions t LEFT JOIN categories c ON c.name = t.category
       WHERE t.type = 'saida' AND t.date >= ? AND t.date < ? GROUP BY t.category ORDER BY total DESC`).all(from, to)
@@ -111,8 +112,8 @@ function crud(db, table, method, id, body, query) {
   const t = TABLES[table];
   if (method === 'GET') {
     if ((table === 'bills' || table === 'incomes') && query.get('month')) {
-      // With the statement line each one is linked to (date, and whether it is the bank's own line)
-      return db.prepare(`SELECT x.*, tr.date AS tx_date, tr.origin AS tx_origin, tr.amount AS tx_amount
+      // With the bank line each one is linked to
+      return db.prepare(`SELECT x.*, tr.date AS tx_date, tr.description AS tx_desc, tr.account AS tx_account, tr.amount AS tx_amount
         FROM ${table} x LEFT JOIN transactions tr ON tr.id = x.tx_id WHERE x.month = ? ORDER BY ${t.order.split(', ').map((c) => `x.${c.replace(/^(\w+)/, '$1')}`).join(', ')}`).all(query.get('month'));
     }
     if (t.filter && query.get(t.filter)) {
@@ -223,14 +224,16 @@ export function restore(db, data) {
       data.cards, (r) => [r.id ?? null, r.card, r.invoice, r.date, r.description, round2(r.amount), r.category || 'A confirmar', r.ext_id || r.extId || null, r.import_id ?? null]);
     n.goals = run('INSERT INTO goals (id, name, current, target, monthly, sort) VALUES (?, ?, ?, ?, ?, ?)',
       data.goals, (r) => [r.id ?? null, r.name, r.current || 0, r.target || 0, r.monthly || 0, r.sort || 0]);
-    n.bills = run('INSERT INTO bills (id, month, description, category, amount, due, paid, sort, tx_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      data.bills, (r) => [r.id ?? null, r.month, r.description, r.category || 'Contas fixas', r.amount || 0, r.due || null, r.paid ? 1 : 0, r.sort || 0, r.tx_id ?? null]);
+    n.bills = run('INSERT INTO bills (id, month, description, category, amount, due, paid, sort, tx_id, auto) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      data.bills, (r) => [r.id ?? null, r.month, r.description, r.category || 'Contas fixas', r.amount || 0, r.due || null, r.paid ? 1 : 0, r.sort || 0, r.tx_id ?? null, r.auto ?? null]);
     run('INSERT OR REPLACE INTO budgets (category, monthly) VALUES (?, ?)', data.budgets, (r) => [r.category, r.monthly]);
-    n.incomes = run('INSERT INTO incomes (id, month, description, kind, amount, expected, received, note, tx_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      data.incomes, (r) => [r.id ?? null, r.month, r.description, r.kind || null, r.amount || 0, r.expected || null, r.received ? 1 : 0, r.note || null, r.tx_id ?? null]);
+    n.incomes = run('INSERT INTO incomes (id, month, description, kind, amount, expected, received, note, tx_id, auto) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      data.incomes, (r) => [r.id ?? null, r.month, r.description, r.kind || null, r.amount || 0, r.expected || null, r.received ? 1 : 0, r.note || null, r.tx_id ?? null, r.auto ?? null]);
     n.assets = run('INSERT INTO assets (name, kind, account, value, updated) VALUES (?, ?, ?, ?, ?)',
       data.assets, (r) => [r.name, r.kind || 'Bem', r.account || null, r.value || 0, r.updated || null]);
     if (data.settings) for (const [k, v] of Object.entries(data.settings)) setSetting(db, k, v);
+    // Backups from older versions may have lines written by Contas: they go, the bills stay marked.
+    dropProvisional(db);
     return n;
   });
 }
@@ -295,7 +298,7 @@ export function makeApi(db, auth, { push } = {}) {
                 .run(v.date, v.description, v.amount, v.type, v.category || 'A confirmar', v.account || 'Nubank', v.note || null, goal);
               const t = db.prepare('SELECT * FROM transactions WHERE id = ?').get(r.lastInsertRowid);
               applyGoal(db, t);
-              return { ...t, paidBills: matchBills(db, [t.id]) };
+              return { ...t, ...reconcile(db, [t.id]) };
             });
             return send(200, row);
           }
@@ -357,6 +360,17 @@ export function makeApi(db, auth, { push } = {}) {
           break;
         }
         case 'goals': case 'bills': case 'incomes': case 'assets': {
+          // Bank lines that could have paid a bill / received an income, and linking one by hand.
+          if ((seg[0] === 'bills' || seg[0] === 'incomes') && id && seg[2] === 'candidates' && m === 'GET') {
+            const item = db.prepare(`SELECT * FROM ${seg[0]} WHERE id = ?`).get(id);
+            if (!item) return send(404, { error: 'Não encontrado.' });
+            return send(200, candidatesFor(db, seg[0] === 'bills' ? 'bill' : 'income', item));
+          }
+          if ((seg[0] === 'bills' || seg[0] === 'incomes') && id && seg[2] === 'link' && m === 'PUT') {
+            const b = await json();
+            const txId = b.txId == null ? null : Number(b.txId) || bad('Lançamento inválido.');
+            try { return send(200, linkByHand(db, seg[0] === 'bills' ? 'bill' : 'income', id, txId)); } catch (e) { bad(e.message); }
+          }
           if (seg[0] === 'bills' && seg[1] === 'next-month' && m === 'POST') {
             const b = await json();
             return send(200, nextMonth(db, b.from, b.to));

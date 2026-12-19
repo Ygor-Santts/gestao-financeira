@@ -391,9 +391,13 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--have); outl
 .plan-list li.done strong { color: var(--muted); }
 /* Extrato links */
 .tx-link { font-size: 12px; color: var(--have); }
-.tx.provisional { background: repeating-linear-gradient(135deg, transparent 0 10px, color-mix(in srgb, var(--line) 45%, transparent) 10px 20px); }
-.tx-flag { font-size: 12px; color: var(--warn); }
 .link-note { background: var(--have-soft); border-radius: var(--radius-sm); padding: 10px 12px; font-size: 14px; }
+.link-note.wait { background: color-mix(in srgb, var(--warn) 12%, transparent); }
+.plan-open small.warn { color: var(--warn); }
+.pick-list { list-style: none; margin: 0; padding: 0; background: var(--surface); border-radius: var(--radius); overflow: hidden; }
+.pick-list li + li { border-top: 1px solid var(--line); }
+.pick-list button { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; width: 100%; text-align: left; border: 0; background: none; padding: 10px 12px; min-height: 56px; }
+.pick-list .tx-sub .have { color: var(--have); font-weight: 600; }
 
 /* Assistente */
 .ai-new { margin-left: auto; min-height: 40px; padding: 0 14px; }
