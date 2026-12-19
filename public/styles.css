@@ -429,3 +429,6 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--have); outl
 .ai-batch > span { display: flex; flex-direction: column; min-width: 0; }
 .ai-batch .btn { min-height: 40px; }
 details.block summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.reset-month { text-align: center; margin: 28px 0 96px; }
+.reset-month .link { color: var(--muted); font-size: 14px; }
+.reset-list { margin: 4px 0 0 32px; padding: 0; font-size: 13px; color: var(--muted); list-style: none; }
