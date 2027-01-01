@@ -545,8 +545,9 @@ export function makeApi(db, auth, { push } = {}) {
           if (m === 'POST' && seg[1] === 'subscribe') { const b = await json(); push.subscribe(b.subscription, b.device); return send(200, { ok: true, devices: push.count() }); }
           if (m === 'POST' && seg[1] === 'unsubscribe') { const b = await json(); push.unsubscribe(String(b.endpoint || '')); return send(200, { ok: true, devices: push.count() }); }
           if (m === 'POST' && seg[1] === 'test') {
-            const n = await push.notify({ title: 'Avisos ligados', body: 'É assim que os avisos de contas e extratos vão chegar.', url: '/#/', tag: 'teste' });
-            return send(200, { sent: n });
+            const b = await json();
+            const msg = { title: 'Avisos ligados', body: 'É assim que os avisos de contas e extratos vão chegar.', url: '/#/', tag: 'teste' };
+            return send(200, await push.test(msg, String(b.endpoint || '')));
           }
           break;
         }
