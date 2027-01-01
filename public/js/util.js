@@ -175,3 +175,18 @@ export function caixinhaFlow(mes, month) {
           : 'Entrou e saiu o mesmo valor.',
       mes.caixinhasEntrou && mes.caixinhasSaiu ? ' Se você tira e guarda de novo, o mesmo dinheiro conta nas duas linhas.' : ''));
 }
+
+// "Na conta no fim do mês" shown as the sum it is, one line per part (current month only).
+// Returns [rows for a <dl>, the note under it]. o: overview.
+export function endOfMonthRows(o) {
+  const { faltaPagar, aReceber, fimDoMes } = o.previsao;
+  const row = (label, value, cls, main) => h('div', { class: main ? 'main' : '' }, h('dt', {}, label), h('dd', { class: `num ${cls}` }, value));
+  return [
+    row('Nas contas hoje', money(o.agora.naConta), ''),
+    row('Falta receber', `+ ${money(aReceber)}`, 'in'),
+    row('Falta pagar', `− ${money(faltaPagar)}`, 'out'),
+    row('Na conta no fim do mês', `= ${money(fimDoMes)}`, 'have', true),
+  ];
+}
+export const endOfMonthNote = () => h('p', { class: 'muted box-note' },
+  'Não inclui o dinheiro das caixinhas, o vale alimentação nem os gastos que ainda não estão em Contas, como mercado e Pix.');

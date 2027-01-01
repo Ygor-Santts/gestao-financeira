@@ -303,3 +303,14 @@ test('overview keeps what went into the caixinhas apart from what came out, and 
   assert.deepEqual({ entrou, gastou, caixinhas, caixinhasEntrou, caixinhasSaiu },
     { entrou: 5000, gastou: 200, caixinhas: -300.5, caixinhasEntrou: 1000, caixinhasSaiu: 1300.5 });
 });
+
+test('the end of month balance is accounts + to receive - to pay, without caixinhas or meal benefit', () => {
+  const db = openDb(':memory:');
+  db.exec(`INSERT INTO assets (name, kind, value) VALUES ('Conta A', 'Conta', 100), ('Conta B', 'Conta', 50), ('Moto', 'Bem', 9000);
+    INSERT INTO goals (name, current) VALUES ('Reserva', 5000);
+    INSERT INTO bills (month, description, amount, paid) VALUES ('2027-01', 'Luz', 30, 0), ('2027-01', 'Celular', 20, 1), ('2027-02', 'Luz', 30, 0);
+    INSERT INTO incomes (month, description, kind, amount, received) VALUES ('2027-01', 'Salário', 'Salário CLT', 1000, 0), ('2027-01', 'VR', 'Alimentação', 700, 0), ('2027-01', 'Extra', 'Outros', 60, 1);`);
+  const o = overview(db, '2027-01');
+  assert.equal(o.agora.naConta, 150);
+  assert.deepEqual(o.previsao, { faltaPagar: 30, aReceber: 1000, fimDoMes: 1120 });
+});

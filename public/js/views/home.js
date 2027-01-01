@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { h, fill, money, money0, monthSwitcher, monthName, monthShort, ICON, cap, thisMonth, caixinhaFlow } from '../util.js';
+import { h, fill, money, money0, monthSwitcher, monthName, monthShort, ICON, cap, thisMonth, caixinhaFlow, endOfMonthRows, endOfMonthNote } from '../util.js';
 import { editBill, tellResult } from './contas.js';
 
 // One plain sentence that says how the month went. Caixinhas have their own block:
@@ -77,11 +77,10 @@ export async function homeView(root, state, go) {
 
     showForecast ? h('section', { class: 'block' },
       h('div', { class: 'block-head' }, h('h2', {}, month === cur ? 'Previsto até o fim do mês' : month > cur ? `Previsto para ${monthName(month)}` : `Ficou em aberto em ${monthName(month)}`), h('a', { href: '#/contas' }, 'Ver contas')),
-      h('dl', { class: 'forecast' },
+      h('dl', { class: 'forecast' }, month === cur ? endOfMonthRows(o) : [
         h('div', {}, h('dt', {}, 'Falta pagar'), h('dd', { class: 'num out' }, money(o.previsao.faltaPagar))),
-        h('div', {}, h('dt', {}, 'Ainda vai entrar'), h('dd', { class: 'num in' }, money(o.previsao.aReceber))),
-        // Starts from today's balance, so it only makes sense for the current month.
-        month === cur ? h('div', {}, h('dt', {}, 'Na conta depois disso'), h('dd', { class: 'num have' }, money(o.previsao.fimDoMes))) : null),
+        h('div', {}, h('dt', {}, 'Falta receber'), h('dd', { class: 'num in' }, money(o.previsao.aReceber)))]),
+      month === cur ? endOfMonthNote() : null,
       pend.length ? h('ul', { class: 'checklist' }, pend.slice(0, 5).map((b) => h('li', {},
         h('button', { class: 'check', 'aria-label': `Marcar ${b.description} como paga`, onclick: () => toggleBill(b) }),
         h('button', { class: 'check-text', onclick: () => editBill(b, month, () => go(), go) },
