@@ -28,7 +28,7 @@ export function billReminder(db, today) {
   else if (dueToday.length) title = `${plural(dueToday.length, 'conta vence', 'contas vencem')} hoje`;
   else title = `${plural(rows.length, 'conta vence', 'contas vencem')} nos próximos ${REMIND_DAYS} dias`;
   const when = (d) => (d < today ? 'atrasada' : d === today ? 'hoje' : d === addDays(today, 1) ? 'amanhã' : `dia ${d.slice(8, 10)}`);
-  const body = rows.slice(0, REMIND_LINES).map((r) => `${r.description}: ${brl.format(r.amount)} (${when(r.due)})`).join('\n')
+  const body = rows.slice(0, REMIND_LINES).map((r) => `${r.description}: ${r.amount ? brl.format(r.amount) : 'valor a definir'} (${when(r.due)})`).join('\n')
     + (rows.length > REMIND_LINES ? `\n+ ${plural(rows.length - REMIND_LINES, 'outra', 'outras')}. Total ${brl.format(total)}` : '');
   return { title, body, url: '/#/contas', tag: `contas-${today}` };
 }
@@ -85,11 +85,12 @@ export function startJobs(db, push, { intervalMs = 60_000 } = {}) {
         const msg = billReminder(db, t.date);
         if (msg) await push.notify(msg);
       }
-      // New month: create its bills from last month (from 00:05 on day 1).
-      if (once('job_newmonth', t.month)) {
+      // Next month's fixed bills, early enough for the ones due on its first days to be reminded in time.
+      const ahead = addDays(t.date, REMIND_DAYS).slice(0, 7);
+      if (once('job_newmonth', ahead)) {
         try {
-          const r = createMonth(db, prevMonth(t.month), t.month);
-          if (r.bills) console.log(`Contas de ${t.month} criadas: ${r.bills}`);
+          const r = createMonth(db, prevMonth(ahead), ahead);
+          if (r.bills) console.log(`Contas de ${ahead} criadas: ${r.bills}`);
         } catch (e) { console.error('Criar contas do mês falhou:', e.message); setSetting(db, 'job_newmonth', null); }
       }
       // Category limits: one notice at 80% and one at 100%, per category and month.

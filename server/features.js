@@ -1,6 +1,6 @@
 // Automations on top of the data: bills paid by the statement, card installments still
 // to come, category limits, caixinhas moved by the statement and the income tax summary.
-import { tx } from './db.js';
+import { tx, getSetting, setSetting } from './db.js';
 
 const round2 = (n) => Math.round((n || 0) * 100) / 100;
 // Same value to the cent. A looser margin linked an iFood of R$ 84,95 to a R$ 85,00 phone bill.
@@ -250,11 +250,20 @@ function syncPlan(db, kind, before, after) {
 export const syncBill = (db, before, after) => syncPlan(db, 'bill', before, after);
 export const syncIncome = (db, before, after) => syncPlan(db, 'income', before, after);
 
-// Bills for a new month from the previous one. One-off "Gastos extras" are not repeated;
-// card bills use the installments already committed when they are higher than last month.
+// What does not repeat every month: one-off expenses, installments of a purchase, taxes that vary.
+const isOneOff = (b) => b.category === 'Gastos extras' || !!parseInstallment(b.description) || /\b(impostos?|das|darf)\b/.test(norm(b.description));
+// The same bill in two months: cards by bank, the others by name.
+const billKey = (b) => (b.category === 'Cartão' && bankOf(b.description) ? `cartao:${bankOf(b.description)}` : norm(b.description).trim());
+
+// Fixed bills for a new month from the previous one, added to whatever the month already has.
+// Each month is filled once, so a bill deleted afterwards does not come back.
+// No estimates: a card bill keeps its due date, with only the installments already committed
+// as its value (0 = "valor a definir" until the real one is known).
 export function createMonth(db, from, to) {
   return tx(db, () => {
-    if (db.prepare('SELECT COUNT(*) n FROM bills WHERE month = ?').get(to).n) return { bills: 0, exists: true };
+    const present = new Set(db.prepare('SELECT description, category FROM bills WHERE month = ?').all(to).map(billKey));
+    const filled = `contas_criadas:${to}`;
+    if (present.size && getSetting(db, filled)) return { bills: 0, exists: true };
     const shift = (d) => {
       if (!d) return null;
       const day = Number(d.slice(8, 10));
@@ -262,19 +271,19 @@ export function createMonth(db, from, to) {
       return `${to}-${String(Math.min(day, last)).padStart(2, '0')}`;
     };
     const committed = Object.fromEntries(futureInstallments(db).filter((f) => f.invoice === to).map((f) => [f.card, f.total]));
-    const bills = db.prepare("SELECT * FROM bills WHERE month = ? AND category <> 'Gastos extras' ORDER BY sort, id").all(from);
+    const bills = db.prepare('SELECT * FROM bills WHERE month = ? ORDER BY sort, id').all(from)
+      .filter((b) => !isOneOff(b) && !present.has(billKey(b)));
     const ins = db.prepare('INSERT INTO bills (month, description, category, amount, due, paid, sort) VALUES (?, ?, ?, ?, ?, 0, ?)');
     for (const b of bills) {
-      let amount = b.amount;
-      const bank = b.category === 'Cartão' ? bankOf(b.description) : null;
-      if (bank && committed[bank] > amount) amount = committed[bank];
+      const amount = b.category === 'Cartão' ? committed[bankOf(b.description)] || 0 : b.amount;
       ins.run(to, b.description, b.category, round2(amount), shift(b.due), b.sort);
     }
     if (!db.prepare('SELECT COUNT(*) n FROM incomes WHERE month = ?').get(to).n) {
       const insI = db.prepare('INSERT INTO incomes (month, description, kind, amount, expected, received) VALUES (?, ?, ?, ?, ?, 0)');
       for (const i of db.prepare('SELECT * FROM incomes WHERE month = ?').all(from)) insI.run(to, i.description, i.kind, i.amount, shift(i.expected));
     }
-    return { bills: bills.length };
+    if (bills.length) setSetting(db, filled, true);
+    return { bills: bills.length, exists: !bills.length && present.size > 0 };
   });
 }
 
