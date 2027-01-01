@@ -40,16 +40,20 @@ const optDate = (v) => (v ? (DATE.test(v) ? v : bad('Data inválida.')) : null);
 function totalsFor(db, from, to) {
   const rows = db.prepare('SELECT type, SUM(amount) AS s FROM transactions WHERE date >= ? AND date < ? GROUP BY type').all(from, to);
   const by = Object.fromEntries(rows.map((r) => [r.type, r.s || 0]));
+  // Both directions of the caixinhas: money put in leaves the account (negative), money taken out comes back.
+  const box = db.prepare(`SELECT SUM(CASE WHEN amount < 0 THEN -amount END) AS guardou, SUM(CASE WHEN amount > 0 THEN amount END) AS tirou
+    FROM transactions WHERE type = 'investimento' AND date >= ? AND date < ?`).get(from, to);
   const entrou = round2(by.entrada || 0);
   const gastou = round2(-(by.saida || 0));
   return {
     entrou, gastou, sobrou: round2(entrou - gastou),
-    caixinhas: round2(-(by.investimento || 0)), // + guardou / − tirou
+    caixinhas: round2(-(by.investimento || 0)), // net: + guardou / − tirou
+    caixinhasEntrou: round2(box.guardou), caixinhasSaiu: round2(box.tirou),
     entreContas: round2(by.transferencia || 0),
   };
 }
 
-function overview(db, month) {
+export function overview(db, month) {
   const [from, to] = monthRange(month);
   const naConta = round2(db.prepare("SELECT SUM(value) s FROM assets WHERE kind = 'Conta'").get().s);
   const contas = db.prepare("SELECT id, name, account, value, updated FROM assets WHERE kind = 'Conta' ORDER BY value DESC").all();

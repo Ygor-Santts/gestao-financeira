@@ -4,7 +4,7 @@
 import { api, meta } from '../api.js';
 import {
   h, fill, money, monthSwitcher, monthLabel, toast, sheet, field, select, ICON, addMonths, parseMoneyInput,
-  moneyInputValue, confirmDialog, shortDate, thisMonth, signed,
+  moneyInputValue, confirmDialog, shortDate, thisMonth, signed, endOfMonthRows, endOfMonthNote,
 } from '../util.js';
 
 const RESULT = {
@@ -22,7 +22,7 @@ const RESULT = {
   },
 };
 
-const tellResult = (kind, r, fallback) => toast(RESULT[kind][r?.extrato] || fallback, 'ok');
+export const tellResult = (kind, r, fallback) => toast(RESULT[kind][r?.extrato] || fallback, 'ok');
 const path = (kind) => (kind === 'bill' ? 'bills' : 'incomes');
 
 // Pick the bank line that paid the bill (or brought the income) by hand.
@@ -202,9 +202,10 @@ export async function contasView(root, state, go) {
       past
         ? [h('div', {}, h('dt', {}, 'Contas pagas'), h('dd', { class: 'num' }, `${money(got(bills.filter((b) => b.paid)))} de ${money(sum(bills))}`)),
           h('div', {}, h('dt', {}, 'Recebido'), h('dd', { class: 'num in' }, `${money(got(inAccount.filter((i) => i.received)))} de ${money(sum(inAccount))}`))]
-        : [h('div', {}, h('dt', {}, 'Falta pagar'), h('dd', { class: 'num out' }, money(aPagar))),
-          h('div', {}, h('dt', {}, 'Falta receber'), h('dd', { class: 'num in' }, money(aReceber))),
-          month === cur ? h('div', { class: 'main' }, h('dt', {}, 'Na conta no fim do mês'), h('dd', { class: 'num have' }, money(o.previsao.fimDoMes))) : null]) : null,
+        : month === cur ? endOfMonthRows(o)
+          : [h('div', {}, h('dt', {}, 'Falta pagar'), h('dd', { class: 'num out' }, money(aPagar))),
+            h('div', {}, h('dt', {}, 'Falta receber'), h('dd', { class: 'num in' }, money(aReceber)))]) : null,
+    month === cur && (bills.length || incomes.length) ? endOfMonthNote() : null,
 
     h('section', { class: 'block' },
       h('div', { class: 'block-head' }, h('h2', {}, past ? 'Contas do mês' : 'Para pagar'), h('button', { class: 'link', onclick: () => editBill(null, month, reload, go) }, 'Adicionar')),

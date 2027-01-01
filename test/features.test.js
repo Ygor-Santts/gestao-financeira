@@ -288,3 +288,29 @@ test('bill names: the bank line with the same name pays the bill even with a dif
   assert.equal(syncBill(db, { paid: 0 }, db.prepare('SELECT * FROM bills WHERE id = 2').get()), 'ligado');
   assert.deepEqual({ ...db.prepare('SELECT tx_id, amount FROM bills WHERE id = 2').get() }, { tx_id: tim, amount: 84.99 });
 });
+
+import { overview } from '../server/api.js';
+
+test('overview keeps what went into the caixinhas apart from what came out, and neither is income or spending', () => {
+  const db = openDb(':memory:');
+  const ins = db.prepare('INSERT INTO transactions (date, description, amount, type, category) VALUES (?, ?, ?, ?, ?)');
+  ins.run('2026-12-01', 'Salário', 5000, 'entrada', 'Salário PJ');
+  ins.run('2026-12-02', 'Mercado', -200, 'saida', 'Alimentação');
+  ins.run('2026-12-03', 'Aplicação RDB', -1000, 'investimento', 'Caixinhas');
+  ins.run('2026-12-04', 'Resgate RDB', 1300.5, 'investimento', 'Caixinhas');
+  ins.run('2027-01-01', 'Aplicação RDB', -70, 'investimento', 'Caixinhas'); // another month
+  const { entrou, gastou, caixinhas, caixinhasEntrou, caixinhasSaiu } = overview(db, '2026-12').mes;
+  assert.deepEqual({ entrou, gastou, caixinhas, caixinhasEntrou, caixinhasSaiu },
+    { entrou: 5000, gastou: 200, caixinhas: -300.5, caixinhasEntrou: 1000, caixinhasSaiu: 1300.5 });
+});
+
+test('the end of month balance is accounts + to receive - to pay, without caixinhas or meal benefit', () => {
+  const db = openDb(':memory:');
+  db.exec(`INSERT INTO assets (name, kind, value) VALUES ('Conta A', 'Conta', 100), ('Conta B', 'Conta', 50), ('Moto', 'Bem', 9000);
+    INSERT INTO goals (name, current) VALUES ('Reserva', 5000);
+    INSERT INTO bills (month, description, amount, paid) VALUES ('2027-01', 'Luz', 30, 0), ('2027-01', 'Celular', 20, 1), ('2027-02', 'Luz', 30, 0);
+    INSERT INTO incomes (month, description, kind, amount, received) VALUES ('2027-01', 'Salário', 'Salário CLT', 1000, 0), ('2027-01', 'VR', 'Alimentação', 700, 0), ('2027-01', 'Extra', 'Outros', 60, 1);`);
+  const o = overview(db, '2027-01');
+  assert.equal(o.agora.naConta, 150);
+  assert.deepEqual(o.previsao, { faltaPagar: 30, aReceber: 1000, fimDoMes: 1120 });
+});

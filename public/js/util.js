@@ -158,3 +158,35 @@ export function monthSwitcher(month, onChange) {
       h('button', { class: 'icon-btn', 'aria-label': 'Próximo mês', onclick: () => onChange(addMonths(month, 1)), html: ICON.right })),
     month !== cur ? h('button', { class: 'today-chip', onclick: () => onChange(cur) }, month < cur ? 'Mês que já passou. Voltar para hoje' : 'Mês que ainda vai chegar. Voltar para hoje') : null);
 }
+
+// What went into the caixinhas and what came out in a month, each on its own line.
+// mes: { caixinhasEntrou, caixinhasSaiu, caixinhas } from overview.
+export function caixinhaFlow(mes, month) {
+  const name = monthName(month);
+  if (!mes.caixinhasEntrou && !mes.caixinhasSaiu) return h('p', { class: 'muted box-note' }, `Nada entrou nem saiu das caixinhas em ${name}.`);
+  const net = mes.caixinhas;
+  return h('div', {},
+    h('dl', { class: 'forecast box-flow' },
+      h('div', {}, h('dt', {}, 'Entrou na caixinha'), h('dd', { class: 'num in' }, money(mes.caixinhasEntrou))),
+      h('div', {}, h('dt', {}, 'Saiu da caixinha'), h('dd', { class: 'num out' }, money(mes.caixinhasSaiu)))),
+    h('p', { class: 'muted box-note' },
+      net > 0 ? `No fim das contas, ${money(net)} a mais ficaram guardados.`
+        : net < 0 ? `No fim das contas, saíram ${money(-net)} a mais do que entraram.`
+          : 'Entrou e saiu o mesmo valor.',
+      mes.caixinhasEntrou && mes.caixinhasSaiu ? ' Se você tira e guarda de novo, o mesmo dinheiro conta nas duas linhas.' : ''));
+}
+
+// "Na conta no fim do mês" shown as the sum it is, one line per part (current month only).
+// Returns [rows for a <dl>, the note under it]. o: overview.
+export function endOfMonthRows(o) {
+  const { faltaPagar, aReceber, fimDoMes } = o.previsao;
+  const row = (label, value, cls, main) => h('div', { class: main ? 'main' : '' }, h('dt', {}, label), h('dd', { class: `num ${cls}` }, value));
+  return [
+    row('Nas contas hoje', money(o.agora.naConta), ''),
+    row('Falta receber', `+ ${money(aReceber)}`, 'in'),
+    row('Falta pagar', `− ${money(faltaPagar)}`, 'out'),
+    row('Na conta no fim do mês', `= ${money(fimDoMes)}`, 'have', true),
+  ];
+}
+export const endOfMonthNote = () => h('p', { class: 'muted box-note' },
+  'Não inclui o dinheiro das caixinhas, o vale alimentação nem os gastos que ainda não estão em Contas, como mercado e Pix.');

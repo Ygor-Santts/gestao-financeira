@@ -118,8 +118,6 @@ main[aria-busy="true"] .view { opacity: .55; transition: opacity .2s .15s; }
 .rib-row.in strong { color: var(--in); }
 .rib-row.out .rib-fill { background: var(--out); }
 .rib-row.out strong { color: var(--out); }
-.rib-have { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-radius: var(--radius-sm); background: var(--have-soft); color: var(--have); font-size: 15px; }
-.rib-have strong { font-weight: 650; }
 .rib-note { font-size: 14px; color: var(--muted); }
 
 .notice { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 14px; padding: 12px 14px; border-radius: var(--radius-sm); background: #fff4e0; color: #7a3f06; text-decoration: none; font-weight: 550; }
@@ -146,6 +144,10 @@ main[aria-busy="true"] .view { opacity: .55; transition: opacity .2s .15s; }
 .checklist li.done .check-text span, .checklist li.done > .num { color: var(--muted); text-decoration: line-through; text-decoration-thickness: 1px; }
 
 /* goals */
+.box-flow { margin-bottom: 8px; }
+.box-note { font-size: 14px; margin-bottom: 14px; }
+.sub-head { font-size: 15px; font-weight: 600; margin: 4px 0 12px; }
+.goal small { font-size: 13px; }
 .goal { margin-bottom: 14px; }
 .goal-top { display: flex; justify-content: space-between; gap: 8px; font-size: 15px; margin-bottom: 6px; }
 .meter { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
@@ -374,7 +376,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--have); outl
 .plan-summary div + div { border-top: 1px solid var(--line); }
 .plan-summary dt { color: var(--muted); font-size: 15px; }
 .plan-summary dd { margin: 0; font-weight: 650; font-size: 17px; }
-.plan-summary .main dt { color: var(--ink); font-weight: 600; }
+.plan-summary .main dt, .forecast .main dt { color: var(--ink); font-weight: 600; }
 .plan-list { list-style: none; margin: 0; padding: 0; background: var(--surface); border-radius: var(--radius); overflow: hidden; }
 .plan-list li { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; padding: 10px 12px 10px 16px; min-height: 64px; }
 .plan-list li + li { border-top: 1px solid var(--line); }

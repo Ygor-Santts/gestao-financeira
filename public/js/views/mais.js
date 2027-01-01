@@ -1,8 +1,9 @@
 import { api, meta } from '../api.js';
 import {
-  h, fill, money, money0, signed, toast, sheet, field, select, ICON, monthLabel, monthShort, cap, shortDate,
-  parseMoneyInput, moneyInputValue, confirmDialog, today, addMonths, thisMonth,
+  h, fill, money, money0, toast, sheet, field, select, ICON, monthLabel, monthShort, cap, shortDate,
+  parseMoneyInput, moneyInputValue, confirmDialog, today, addMonths, thisMonth, monthSwitcher, caixinhaFlow,
 } from '../util.js';
+import { editTransaction } from './extrato.js';
 import { assistantSettings } from './assistente.js';
 
 const back = (title, href = '#/mais') => h('header', { class: 'top plain' },
@@ -66,7 +67,8 @@ function editGoal(g, onSaved) {
 }
 
 export async function metasView(root, state, go) {
-  const goals = await api.get('goals');
+  const month = state.month;
+  const [goals, o, moves] = await Promise.all([api.get('goals'), api.get(`overview?month=${month}`), api.get(`transactions?month=${month}&type=investimento`)]);
   const total = goals.reduce((s, g) => s + g.current, 0);
   fill(root, 
     back('Caixinhas e metas', '#/'),
@@ -81,6 +83,13 @@ export async function metasView(root, state, go) {
         h('p', { class: 'muted' }, etaText(g))));
     })),
     h('button', { class: 'btn ghost wide', onclick: () => editGoal(null, () => go()) }, 'Nova caixinha'),
+    h('section', { class: 'block' },
+      h('h2', {}, 'O que entrou e saiu'),
+      monthSwitcher(month, (m) => go({ month: m })),
+      caixinhaFlow(o.mes, month),
+      moves.length ? h('ul', { class: 'plain-list' }, moves.map((t) => h('li', {}, h('button', { onclick: () => editTransaction(t, () => go()) },
+        h('span', {}, h('span', {}, t.amount < 0 ? 'Entrou na caixinha' : 'Saiu da caixinha'), h('small', {}, `${shortDate(t.date)}, ${t.description}`)),
+        h('span', { class: `num ${t.amount < 0 ? 'in' : 'out'}` }, money(Math.abs(t.amount))))))) : null),
   );
 }
 
@@ -209,7 +218,7 @@ export async function anoView(root, state, go) {
     h('dl', { class: 'totals' },
       h('div', {}, h('dt', {}, 'Entrou'), h('dd', { class: 'num in' }, money0(d.total.entrou))),
       h('div', {}, h('dt', {}, 'Gastou'), h('dd', { class: 'num out' }, money0(d.total.gastou))),
-      h('div', {}, h('dt', {}, 'Caixinhas'), h('dd', { class: 'num have' }, signed(d.total.caixinhas).replace(/,\d\d$/, '')))),
+      h('div', {}, h('dt', {}, d.total.caixinhas < 0 ? 'Tirou da caixinha' : 'Guardou'), h('dd', { class: 'num have' }, money0(Math.abs(d.total.caixinhas))))),
     months.length ? h('ul', { class: 'year-list' }, months.slice().reverse().map((m) => h('li', {},
       h('a', { href: `#/extrato`, onclick: () => go({ month: m.month }, '#/extrato') },
         h('strong', {}, cap(monthLabel(m.month).split(' ')[0])),
@@ -217,7 +226,7 @@ export async function anoView(root, state, go) {
           h('div', {}, h('dt', {}, 'Entrou'), h('dd', { class: 'num in' }, money0(m.entrou))),
           h('div', {}, h('dt', {}, 'Gastou'), h('dd', { class: 'num out' }, money0(m.gastou))),
           h('div', {}, h('dt', {}, 'Sobrou'), h('dd', { class: `num ${m.sobrou < 0 ? 'out' : ''}` }, money0(m.sobrou))),
-          h('div', {}, h('dt', {}, 'Caixinhas'), h('dd', { class: 'num have' }, signed(m.caixinhas).replace(/,\d\d$/, ''))))))))
+          h('div', {}, h('dt', {}, m.caixinhas < 0 ? 'Tirou' : 'Guardou'), h('dd', { class: 'num have' }, money0(Math.abs(m.caixinhas)))))))))
       : h('p', { class: 'empty' }, `Nada lançado em ${y}.`),
   );
 }
