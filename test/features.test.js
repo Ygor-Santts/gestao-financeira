@@ -64,12 +64,39 @@ test('installments: parsing and the months still to come', () => {
   assert.deepEqual(f.map((x) => [x.invoice, x.total]), [['2026-12', 366.33], ['2027-01', 266.33]]);
   assert.equal(f[0].items.find((i) => i.description === 'REI DO CAPACETE').parcela, '5/6');
 
-  // The new month's card bill uses the committed installments when higher.
+  // The new month's card bill has only the committed installments, never last month's value.
   db.exec("DELETE FROM bills; INSERT INTO bills (month, description, category, amount, due, paid) VALUES ('2026-11', 'Cartão Caixa', 'Cartão', 200, '2026-11-16', 1), ('2026-11', 'Geladeira', 'Gastos extras', 999, NULL, 1)");
   assert.equal(createMonth(db, '2026-11', '2026-12').bills, 1);
   const dec = db.prepare("SELECT description, amount, due, paid FROM bills WHERE month = '2026-12'").all().map((b) => ({ ...b }));
   assert.deepEqual(dec, [{ description: 'Cartão Caixa', amount: 366.33, due: '2026-12-16', paid: 0 }]);
   assert.equal(createMonth(db, '2026-11', '2026-12').exists, true);
+});
+
+test('a new month gets the missing fixed bills once, without estimates or duplicates', () => {
+  const db = openDb(':memory:');
+  const ins = db.prepare('INSERT INTO bills (month, description, category, amount, due, paid) VALUES (?, ?, ?, ?, ?, 0)');
+  ins.run('2027-02', 'Celular (TIM)', 'Contas fixas', 84.99, '2027-02-09');
+  ins.run('2027-02', 'Condomínio', 'Apartamento', 300, '2027-02-10');
+  ins.run('2027-02', 'Cartão Nubank', 'Cartão', 600, '2027-02-10');
+  ins.run('2027-02', 'Imposto da PJ', 'Contabilidade', 489.01, '2027-02-20');
+  ins.run('2027-02', 'Mercado Livre – compra de R$ 465,48 – parcela 2/3', 'Contas fixas', 155.16, '2027-02-11');
+  ins.run('2027-03', 'Mercado Livre – compra de R$ 465,48 – parcela 3/3', 'Contas fixas', 155.16, '2027-03-11');
+  ins.run('2027-03', 'condominio', 'Apartamento', 310, '2027-03-10');
+  const march = () => db.prepare("SELECT description, amount, due FROM bills WHERE month = '2027-03' ORDER BY id").all().map((b) => [b.description, b.amount, b.due]);
+  assert.equal(createMonth(db, '2027-02', '2027-03').bills, 2);
+  assert.deepEqual(march(), [
+    ['Mercado Livre – compra de R$ 465,48 – parcela 3/3', 155.16, '2027-03-11'],
+    ['condominio', 310, '2027-03-10'],
+    ['Celular (TIM)', 84.99, '2027-03-09'],
+    ['Cartão Nubank', 0, '2027-03-10'],
+  ]);
+  // Deleted by the person afterwards: it stays deleted.
+  db.exec("DELETE FROM bills WHERE month = '2027-03' AND description = 'Celular (TIM)'");
+  assert.equal(createMonth(db, '2027-02', '2027-03').exists, true);
+  assert.equal(march().length, 3);
+  // April gets the fixed bills, not the last installment.
+  createMonth(db, '2027-03', '2027-04');
+  assert.deepEqual(db.prepare("SELECT description FROM bills WHERE month = '2027-04' ORDER BY id").all().map((b) => b.description), ['condominio', 'Cartão Nubank']);
 });
 
 test('limits count account spending and card purchases of the month', () => {

@@ -16,7 +16,7 @@ A regra central do app: **dinheiro que vai para a caixinha ou para outra conta s
 - **Início**: quanto você tem hoje (conta + caixinhas), um resumo do mês em uma frase, previsão até o fim do mês, caixinhas, gastos por categoria e o ano.
 - **Extrato**: lançamentos do mês por dia, com busca e filtros. Toque em um lançamento para corrigir tipo, categoria, valor ou data. No fim da lista, **Limpar este mês e importar de novo** apaga os lançamentos do mês (e, se você marcar, as faturas que vencem nele), reabre as contas que o extrato tinha marcado, devolve as caixinhas e busca de novo no Gmail. Dá para desfazer.
 - **Importar**: envie o arquivo do banco (ou compartilhe direto do app do banco pelo Android). O app sugere tipo e categoria, aprende com as suas correções e deixa de fora o que já foi lançado. Cada importação pode ser desfeita.
-- **Contas**: o que você espera pagar e receber no mês (a previsão). O Extrato é o que aconteceu: ao importar o extrato, o app liga cada pagamento e cada entrada à conta ou ao salário previsto e marca como pago/recebido, sem lançar nada duas vezes. Marcar à mão não escreve no Extrato: a conta fica aguardando o extrato, ou você escolhe o lançamento que a pagou. Também cria o mês seguinte.
+- **Contas**: o que você espera pagar e receber no mês (a previsão). O Extrato é o que aconteceu: ao importar o extrato, o app liga cada pagamento e cada entrada à conta ou ao salário previsto e marca como pago/recebido, sem lançar nada duas vezes. Marcar à mão não escreve no Extrato: a conta fica aguardando o extrato, ou você escolhe o lançamento que a pagou. Três dias antes de o mês começar, o app cria as contas fixas dele, sem repetir as que já estão lá. Gastos extras, parcelas e impostos ficam de fora, e a fatura do cartão entra só com as parcelas já compradas (ou "valor a definir").
 - **Assistente (Claude)**: diga, escrevendo ou falando, o que está errado ("essa compra está duas vezes", "a parcela do carro está no mês errado") e o Claude procura nos dados, explica e prepara a correção. Nada muda sem você aplicar, e cada aplicação pode ser desfeita.
 - **Mais**: caixinhas e metas, patrimônio, faturas dos cartões por categoria, mês a mês, backup e ajustes.
 
@@ -132,7 +132,7 @@ Faturas em PDF com senha: cadastre a senha em **Mais › Ajustes › Senhas de P
 
 Em **Mais › Ajustes › Ligar avisos neste aparelho** (com o app aberto pelo endereço `https://…ts.net`). Chegam:
 
-- às 9h, as contas que vencem em até 2 dias ou estão atrasadas;
+- às 9h, as contas que vencem em até 3 dias ou estão atrasadas;
 - quando chega um extrato novo pelo Gmail;
 - no dia 1, o resumo do mês que fechou.
 

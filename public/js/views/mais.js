@@ -303,7 +303,7 @@ async function pushSection(go) {
   };
   return h('section', { class: 'block' },
     h('h2', {}, 'Avisos no celular'),
-    h('p', { class: 'muted' }, 'Contas que vencem em até 2 dias (às 9h), extrato novo que chegou por e-mail e o resumo do mês no dia 1.'),
+    h('p', { class: 'muted' }, 'Contas que vencem em até 3 dias (às 9h, todo dia até você pagar), extrato novo que chegou por e-mail e o resumo do mês no dia 1.'),
     on ? h('div', { class: 'row-btns' },
       h('button', { class: 'btn ghost', onclick: disable }, 'Desligar'),
       h('button', { class: 'btn primary', onclick: async () => { const r = await api.post('push/test'); toast(r.sent ? 'Aviso de teste enviado' : 'Não consegui entregar o aviso', r.sent ? 'ok' : 'err'); } }, 'Enviar teste'))

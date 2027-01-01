@@ -218,6 +218,6 @@ export async function contasView(root, state, go) {
 
     bills.length && !nextBills.length ? h('section', { class: 'block' },
       h('button', { class: 'btn ghost wide', onclick: copyNext }, `Criar contas de ${monthLabel(addMonths(month, 1))} com base neste mês`),
-      h('p', { class: 'field-hint' }, 'Copia as contas fixas e as entradas previstas, todas em aberto (gastos extras ficam de fora). No dia 1 o app faz isso sozinho.')) : null,
+      h('p', { class: 'field-hint' }, 'Copia as contas fixas e as entradas previstas, todas em aberto. Gastos extras, parcelas e impostos ficam de fora, e o cartão entra sem valor estimado. O app faz isso sozinho 3 dias antes de o mês começar.')) : null,
   );
 }
