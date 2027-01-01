@@ -3,6 +3,7 @@ import {
   h, fill, money, money0, toast, sheet, field, select, ICON, monthLabel, monthShort, cap, shortDate,
   parseMoneyInput, moneyInputValue, confirmDialog, today, addMonths, thisMonth, monthSwitcher, caixinhaFlow,
 } from '../util.js';
+import { registerDevice, registerAndTest } from '../push.js';
 import { editTransaction } from './extrato.js';
 import { assistantSettings } from './assistente.js';
 
@@ -276,11 +277,6 @@ export async function backupView(root, state, go) {
 }
 
 // ---------- Ajustes ----------
-const b64ToBytes = (b64) => {
-  const s = atob(b64.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (b64.length % 4)) % 4));
-  return Uint8Array.from(s, (c) => c.charCodeAt(0));
-};
-
 async function pushSection(go) {
   const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   const info = await api.get('push/key');
@@ -290,19 +286,30 @@ async function pushSection(go) {
         ? 'No iPhone, os avisos só funcionam com o app instalado: Compartilhar › Adicionar à Tela de Início, e abra por lá.'
         : 'Este navegador não recebe avisos. Use o app instalado no celular, pelo endereço https.'));
   }
-  const reg = await navigator.serviceWorker.ready;
-  const sub = await reg.pushManager.getSubscription();
+  const manager = (await navigator.serviceWorker.ready).pushManager;
+  const ctx = { manager, post: api.post, publicKey: info.publicKey, device: navigator.userAgent.slice(0, 120) };
+  let sub = await manager.getSubscription();
   const on = !!sub && Notification.permission === 'granted';
-  const enable = async () => {
+  let problem = null;
+  if (on) {
+    // The server may have lost this device: register it again every time this screen opens.
     try {
-      const perm = await Notification.requestPermission();
-      if (perm !== 'granted') { toast('Os avisos foram bloqueados. Libere nas configurações do navegador.', 'err'); return; }
-      const s = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(info.publicKey) });
-      await api.post('push/subscribe', { subscription: s.toJSON(), device: navigator.userAgent.slice(0, 120) });
-      await api.post('push/test');
-      toast('Avisos ligados neste aparelho', 'ok');
-      go();
+      const r = await registerDevice(ctx);
+      sub = r.sub;
+      info.devices = r.devices;
+    } catch (e) { problem = e.message; }
+  }
+  const test = async (done) => {
+    try {
+      await registerAndTest(ctx);
+      toast(done, 'ok');
     } catch (e) { toast(e.message || 'Não deu para ligar os avisos.', 'err'); }
+    go();
+  };
+  const enable = async () => {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { toast('Os avisos foram bloqueados. Libere nas configurações do navegador.', 'err'); return; }
+    await test('Avisos ligados neste aparelho');
   };
   const disable = async () => {
     await api.post('push/unsubscribe', { endpoint: sub.endpoint });
@@ -315,9 +322,9 @@ async function pushSection(go) {
     h('p', { class: 'muted' }, 'Contas que vencem em até 3 dias (às 9h, todo dia até você pagar), extrato novo que chegou por e-mail e o resumo do mês no dia 1.'),
     on ? h('div', { class: 'row-btns' },
       h('button', { class: 'btn ghost', onclick: disable }, 'Desligar'),
-      h('button', { class: 'btn primary', onclick: async () => { const r = await api.post('push/test'); toast(r.sent ? 'Aviso de teste enviado' : 'Não consegui entregar o aviso', r.sent ? 'ok' : 'err'); } }, 'Enviar teste'))
+      h('button', { class: 'btn primary', onclick: () => test('Aviso de teste enviado') }, 'Enviar teste'))
       : h('button', { class: 'btn primary', onclick: enable }, 'Ligar avisos neste aparelho'),
-    h('p', { class: 'field-hint' }, on ? `Ligado neste aparelho. Aparelhos com aviso: ${info.devices}.` : `Aparelhos com aviso: ${info.devices}.`));
+    h('p', { class: 'field-hint' }, problem ? `Não consegui confirmar este aparelho no servidor: ${problem}` : on ? `Ligado neste aparelho. Aparelhos com aviso: ${info.devices}.` : `Aparelhos com aviso: ${info.devices}.`));
 }
 
 export async function ajustesView(root, state, go) {
