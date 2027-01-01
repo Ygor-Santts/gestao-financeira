@@ -22,7 +22,7 @@ const RESULT = {
   },
 };
 
-const tellResult = (kind, r, fallback) => toast(RESULT[kind][r?.extrato] || fallback, 'ok');
+export const tellResult = (kind, r, fallback) => toast(RESULT[kind][r?.extrato] || fallback, 'ok');
 const path = (kind) => (kind === 'bill' ? 'bills' : 'incomes');
 
 // Pick the bank line that paid the bill (or brought the income) by hand.

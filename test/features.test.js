@@ -288,3 +288,18 @@ test('bill names: the bank line with the same name pays the bill even with a dif
   assert.equal(syncBill(db, { paid: 0 }, db.prepare('SELECT * FROM bills WHERE id = 2').get()), 'ligado');
   assert.deepEqual({ ...db.prepare('SELECT tx_id, amount FROM bills WHERE id = 2').get() }, { tx_id: tim, amount: 84.99 });
 });
+
+import { overview } from '../server/api.js';
+
+test('overview keeps what went into the caixinhas apart from what came out, and neither is income or spending', () => {
+  const db = openDb(':memory:');
+  const ins = db.prepare('INSERT INTO transactions (date, description, amount, type, category) VALUES (?, ?, ?, ?, ?)');
+  ins.run('2026-12-01', 'Salário', 5000, 'entrada', 'Salário PJ');
+  ins.run('2026-12-02', 'Mercado', -200, 'saida', 'Alimentação');
+  ins.run('2026-12-03', 'Aplicação RDB', -1000, 'investimento', 'Caixinhas');
+  ins.run('2026-12-04', 'Resgate RDB', 1300.5, 'investimento', 'Caixinhas');
+  ins.run('2027-01-01', 'Aplicação RDB', -70, 'investimento', 'Caixinhas'); // another month
+  const { entrou, gastou, caixinhas, caixinhasEntrou, caixinhasSaiu } = overview(db, '2026-12').mes;
+  assert.deepEqual({ entrou, gastou, caixinhas, caixinhasEntrou, caixinhasSaiu },
+    { entrou: 5000, gastou: 200, caixinhas: -300.5, caixinhasEntrou: 1000, caixinhasSaiu: 1300.5 });
+});

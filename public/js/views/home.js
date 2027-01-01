@@ -1,21 +1,16 @@
 import { api } from '../api.js';
-import { h, fill, money, money0, monthSwitcher, monthName, monthShort, toast, ICON, cap } from '../util.js';
-import { editBill } from './contas.js';
+import { h, fill, money, money0, monthSwitcher, monthName, monthShort, ICON, cap, thisMonth, caixinhaFlow } from '../util.js';
+import { editBill, tellResult } from './contas.js';
 
-// One plain sentence that says how the month went, keeping spending, caixinhas
-// and transfers apart (transfers between own accounts never count as spending).
-function verdict(mes) {
+// One plain sentence that says how the month went. Caixinhas have their own block:
+// here they only show up when they covered what was spent beyond the income.
+function verdict(mes, month) {
   const { entrou, gastou, caixinhas } = mes;
-  if (!entrou && !gastou && !caixinhas) return 'Nada lançado neste mês ainda. Importe um extrato para começar.';
-  const parts = [];
+  if (!entrou && !gastou) return `Nada entrou nem foi gasto em ${monthName(month)} ainda.`;
   const diff = entrou - gastou;
-  if (diff >= 0) parts.push(`Entrou ${money0(entrou)} e você gastou ${money0(gastou)}: sobraram ${money0(diff)}.`);
-  else parts.push(`Você gastou ${money0(-diff)} a mais do que entrou.`);
-  if (caixinhas > 0) parts.push(`Guardou ${money0(caixinhas)} nas caixinhas.`);
-  if (caixinhas < 0) parts.push(diff < 0 && -caixinhas >= -diff * 0.8
-    ? `Isso foi coberto com ${money0(-caixinhas)} tirados das caixinhas.`
-    : `Tirou ${money0(-caixinhas)} das caixinhas.`);
-  return parts.join(' ');
+  if (diff >= 0) return `Entrou ${money0(entrou)} e você gastou ${money0(gastou)}: sobraram ${money0(diff)}.`;
+  const text = `Você gastou ${money0(-diff)} a mais do que entrou.`;
+  return -caixinhas >= -diff * 0.8 ? `${text} A diferença saiu das caixinhas.` : text;
 }
 
 function ribbon(mes) {
@@ -26,10 +21,7 @@ function ribbon(mes) {
     h('div', { class: 'rib-track' }, h('div', { class: 'rib-fill', style: { width: pct(value) } })));
   return h('div', { class: 'ribbon' },
     row('in', 'Entrou', mes.entrou),
-    row('out', 'Gastou de verdade', mes.gastou),
-    h('div', { class: `rib-have ${mes.caixinhas < 0 ? 'neg' : ''}` },
-      h('span', {}, mes.caixinhas < 0 ? 'Tirou das caixinhas' : 'Guardou nas caixinhas'),
-      h('strong', { class: 'num' }, money(Math.abs(mes.caixinhas)))),
+    row('out', 'Gastou', mes.gastou),
     mes.entreContas ? h('p', { class: 'rib-note' }, `${money(Math.abs(mes.entreContas))} só mudaram de uma conta sua para outra e não contam como gasto.`) : null);
 }
 
@@ -54,10 +46,15 @@ export async function homeView(root, state, go) {
   const month = state.month;
   const [o, y] = await Promise.all([api.get(`overview?month=${month}`), api.get(`year?year=${month.slice(0, 4)}`)]);
   const pend = o.bills.filter((b) => !b.paid);
+  const cur = thisMonth();
+  // A month that is over only shows this block if something is still open in it.
+  const showForecast = (o.bills.length || o.incomes.length) && (month >= cur || pend.length || o.previsao.aReceber > 0);
+  const yearHasData = y.total.entrou > 0 || y.total.gastou > 0;
+  const yearLeft = y.total.sobrou;
 
   const toggleBill = async (b) => {
     const r = await api.put(`bills/${b.id}`, { paid: !b.paid });
-    toast(r.extrato === 'ligado' ? 'Conta paga. O pagamento já estava no Extrato' : b.paid ? 'Conta desmarcada' : 'Conta paga e lançada no Extrato', 'ok');
+    tellResult('bill', r, b.paid ? 'Conta desmarcada' : 'Conta marcada como paga');
     go();
   };
 
@@ -72,32 +69,36 @@ export async function homeView(root, state, go) {
         h('a', { href: '#/metas' }, h('span', {}, 'Nas caixinhas'), h('strong', { class: 'num' }, money(o.agora.caixinhas))))),
 
     h('section', { class: 'block' },
-      h('h2', {}, cap(monthName(month))),
-      h('p', { class: 'verdict' }, verdict(o.mes)),
+      h('h2', {}, `${cap(monthName(month))} de ${month.slice(0, 4)}`),
+      h('p', { class: 'verdict' }, verdict(o.mes, month)),
       ribbon(o.mes),
       o.aConfirmar ? h('a', { class: 'notice', href: `#/extrato?cat=${encodeURIComponent('A confirmar')}` },
         `${o.aConfirmar} ${o.aConfirmar === 1 ? 'lançamento precisa' : 'lançamentos precisam'} de categoria`, h('span', { html: ICON.chevron })) : null),
 
-    (o.bills.length || o.incomes.length) ? h('section', { class: 'block' },
-      h('div', { class: 'block-head' }, h('h2', {}, 'Até o fim do mês'), h('a', { href: '#/contas' }, 'Ver contas')),
+    showForecast ? h('section', { class: 'block' },
+      h('div', { class: 'block-head' }, h('h2', {}, month === cur ? 'Previsto até o fim do mês' : month > cur ? `Previsto para ${monthName(month)}` : `Ficou em aberto em ${monthName(month)}`), h('a', { href: '#/contas' }, 'Ver contas')),
       h('dl', { class: 'forecast' },
         h('div', {}, h('dt', {}, 'Falta pagar'), h('dd', { class: 'num out' }, money(o.previsao.faltaPagar))),
         h('div', {}, h('dt', {}, 'Ainda vai entrar'), h('dd', { class: 'num in' }, money(o.previsao.aReceber))),
-        h('div', {}, h('dt', {}, 'Na conta no fim'), h('dd', { class: 'num have' }, money(o.previsao.fimDoMes)))),
+        // Starts from today's balance, so it only makes sense for the current month.
+        month === cur ? h('div', {}, h('dt', {}, 'Na conta depois disso'), h('dd', { class: 'num have' }, money(o.previsao.fimDoMes))) : null),
       pend.length ? h('ul', { class: 'checklist' }, pend.slice(0, 5).map((b) => h('li', {},
         h('button', { class: 'check', 'aria-label': `Marcar ${b.description} como paga`, onclick: () => toggleBill(b) }),
         h('button', { class: 'check-text', onclick: () => editBill(b, month, () => go(), go) },
           h('span', {}, b.description), b.due ? h('small', {}, `vence ${b.due.slice(8, 10)}/${b.due.slice(5, 7)}`) : null),
         h('span', { class: 'num' }, money(b.amount))))) : h('p', { class: 'muted' }, 'Todas as contas do mês estão pagas.')) : null,
 
-    o.goals.length ? h('section', { class: 'block' },
-      h('div', { class: 'block-head' }, h('h2', {}, 'Caixinhas'), h('a', { href: '#/metas' }, 'Atualizar')),
+    (o.goals.length || o.mes.caixinhasEntrou || o.mes.caixinhasSaiu) ? h('section', { class: 'block' },
+      h('div', { class: 'block-head' }, h('h2', {}, `Caixinhas em ${monthName(month)}`), h('a', { href: '#/metas' }, 'Ver movimentos')),
+      caixinhaFlow(o.mes, month),
+      o.goals.length ? h('h3', { class: 'sub-head' }, 'Quanto tem hoje em cada uma') : null,
       o.goals.map((g) => {
         const p = g.target ? Math.min(100, (g.current / g.target) * 100) : 0;
         return h('div', { class: 'goal' },
-          h('div', { class: 'goal-top' }, h('span', {}, g.name), h('span', { class: 'num' }, `${money0(g.current)} de ${money0(g.target)}`)),
-          h('div', { class: 'meter', role: 'progressbar', 'aria-valuenow': Math.round(p), 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-label': g.name },
-            h('div', { style: { width: `${p}%` } })));
+          h('div', { class: 'goal-top' }, h('span', {}, g.name), h('strong', { class: 'num have' }, money(g.current))),
+          g.target ? h('div', { class: 'meter', role: 'progressbar', 'aria-valuenow': Math.round(p), 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-label': g.name },
+            h('div', { style: { width: `${p}%` } })) : null,
+          g.target ? h('small', { class: 'muted' }, `${Math.round(p)}% da meta de ${money0(g.target)}`) : null);
       })) : null,
 
     o.categorias.length ? h('section', { class: 'block' },
@@ -113,13 +114,13 @@ export async function homeView(root, state, go) {
           h('span', { class: `cat-bar ${lim ? (lim.pct >= 1 ? 'over' : 'lim') : ''}`, style: { width: `${width}%`, background: lim ? null : c.color } })));
       }))) : null,
 
-    h('section', { class: 'block' },
-      h('div', { class: 'block-head' }, h('h2', {}, `Ano de ${y.year}`), h('a', { href: '#/ano' }, 'Mês a mês')),
+    yearHasData ? h('section', { class: 'block' },
+      h('div', { class: 'block-head' }, h('h2', {}, `O ano de ${y.year} inteiro`), h('a', { href: `#/ano?ano=${y.year}` }, 'Mês a mês')),
       h('div', { class: 'legend' }, h('span', { class: 'in' }, 'Entrou'), h('span', { class: 'out' }, 'Gastou')),
       yearChart(y, month),
       h('dl', { class: 'forecast compact' },
-        h('div', {}, h('dt', {}, 'Entrou'), h('dd', { class: 'num in' }, money0(y.total.entrou))),
-        h('div', {}, h('dt', {}, 'Gastou'), h('dd', { class: 'num out' }, money0(y.total.gastou))),
-        h('div', {}, h('dt', {}, 'Caixinhas'), h('dd', { class: 'num have' }, (y.total.caixinhas < 0 ? '−' : '+') + money0(Math.abs(y.total.caixinhas)))))),
+        h('div', {}, h('dt', {}, 'Entrou no ano'), h('dd', { class: 'num in' }, money(y.total.entrou))),
+        h('div', {}, h('dt', {}, 'Gastou no ano'), h('dd', { class: 'num out' }, money(y.total.gastou))),
+        h('div', {}, h('dt', {}, yearLeft < 0 ? 'Gastou a mais do que entrou' : 'Sobrou'), h('dd', { class: 'num' }, money(Math.abs(yearLeft)))))) : null,
   );
 }
