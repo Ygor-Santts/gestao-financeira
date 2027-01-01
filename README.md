@@ -132,7 +132,7 @@ Faturas em PDF com senha: cadastre a senha em **Mais › Ajustes › Senhas de P
 
 Em **Mais › Ajustes › Ligar avisos neste aparelho** (com o app aberto pelo endereço `https://…ts.net`). Chegam:
 
-- às 9h, as contas que vencem em até 2 dias ou estão atrasadas;
+- às 9h, as contas que vencem em até 3 dias ou estão atrasadas;
 - quando chega um extrato novo pelo Gmail;
 - no dia 1, o resumo do mês que fechou.
 

@@ -116,6 +116,21 @@ test('push payload decrypts on the browser side (RFC 8291)', () => {
   assert.equal(plain.at(-1), 2);
 });
 
+test('reminders: start 3 days before the due date and list every bill of a busy day', () => {
+  const db = openDb(':memory:');
+  const ins = db.prepare('INSERT INTO bills (month, description, amount, due, paid) VALUES (?, ?, ?, ?, ?)');
+  ins.run('2026-11', 'Internet', 100, '2026-11-20', 0);
+  assert.equal(billReminder(db, '2026-11-16'), null);
+  const r = billReminder(db, '2026-11-17');
+  assert.equal(r.title, '1 conta vence nos próximos 3 dias');
+  assert.match(r.body, /Internet: R\$\s100,00 \(dia 20\)/);
+  for (let i = 1; i <= 6; i++) ins.run('2026-11', `Parcela ${i}`, 10, '2026-11-20', 0);
+  const busy = billReminder(db, '2026-11-17');
+  assert.equal(busy.title, '7 contas vencem nos próximos 3 dias');
+  assert.match(busy.body, /Parcela 5/);
+  assert.match(busy.body, /\+ 1 outra\. Total R\$\s160,00/);
+});
+
 test('reminders: due soon, late, and the month summary', () => {
   const db = openDb(':memory:');
   const ins = db.prepare('INSERT INTO bills (month, description, amount, due, paid) VALUES (?, ?, ?, ?, ?)');

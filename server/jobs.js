@@ -10,8 +10,12 @@ const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' 
 const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
+// A bill shows up in the 09:00 reminder from this many days before its due date until it is paid.
+export const REMIND_DAYS = 3;
+const REMIND_LINES = 6;
+
 export function billReminder(db, today) {
-  const soon = addDays(today, 2);
+  const soon = addDays(today, REMIND_DAYS);
   const month = today.slice(0, 7);
   const rows = db.prepare(`SELECT description, amount, due FROM bills
     WHERE paid = 0 AND due IS NOT NULL AND due <= ? AND (due >= ? OR month = ?) ORDER BY due`).all(soon, today, month);
@@ -22,10 +26,10 @@ export function billReminder(db, today) {
   let title;
   if (late.length) title = `${plural(late.length, 'conta atrasada', 'contas atrasadas')}`;
   else if (dueToday.length) title = `${plural(dueToday.length, 'conta vence', 'contas vencem')} hoje`;
-  else title = `${plural(rows.length, 'conta vence', 'contas vencem')} nos próximos 2 dias`;
+  else title = `${plural(rows.length, 'conta vence', 'contas vencem')} nos próximos ${REMIND_DAYS} dias`;
   const when = (d) => (d < today ? 'atrasada' : d === today ? 'hoje' : d === addDays(today, 1) ? 'amanhã' : `dia ${d.slice(8, 10)}`);
-  const body = rows.slice(0, 4).map((r) => `${r.description}: ${brl.format(r.amount)} (${when(r.due)})`).join('\n')
-    + (rows.length > 4 ? `\n+ ${rows.length - 4} outras. Total ${brl.format(total)}` : '');
+  const body = rows.slice(0, REMIND_LINES).map((r) => `${r.description}: ${brl.format(r.amount)} (${when(r.due)})`).join('\n')
+    + (rows.length > REMIND_LINES ? `\n+ ${plural(rows.length - REMIND_LINES, 'outra', 'outras')}. Total ${brl.format(total)}` : '');
   return { title, body, url: '/#/contas', tag: `contas-${today}` };
 }
 
