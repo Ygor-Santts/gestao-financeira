@@ -10,6 +10,7 @@ import { applyProposal } from './assistant/changes.js';
 import { undoBatch } from './assistant/undo.js';
 import { findDuplicates, findProblems, ignorePairs } from './assistant/checks.js';
 import { familyReport } from './family.js';
+import { reserveReport, saveReserve } from './reserve.js';
 import { resetSummary, resetMonth, undoReset, refreshInbox } from './reset.js';
 import { reconcile, unlinkBills, applyGoal, createMonth, futureInstallments, budgetStatus, irReport, syncBill, syncIncome, candidatesFor, linkByHand, dropProvisional } from './features.js';
 
@@ -227,7 +228,7 @@ export function backup(db) {
   const all = (t) => db.prepare(`SELECT * FROM ${t}`).all();
   return {
     app: 'financas', version: 1, exported: new Date().toISOString(),
-    settings: { owner_names: getSetting(db, 'owner_names', []), company_names: getSetting(db, 'company_names', []), acct_map: getSetting(db, 'acct_map', {}) },
+    settings: { owner_names: getSetting(db, 'owner_names', []), company_names: getSetting(db, 'company_names', []), acct_map: getSetting(db, 'acct_map', {}), reserva: getSetting(db, 'reserva', {}), reserva_meses: getSetting(db, 'reserva_meses', {}) },
     categories: all('categories'),
     transactions: all('transactions'), cards: all('card_items'), goals: all('goals'),
     bills: all('bills'), incomes: all('incomes'), assets: all('assets'), budgets: all('budgets'),
@@ -321,6 +322,20 @@ export function makeApi(db, auth, { push } = {}) {
         case 'overview': return send(200, overview(db, q.get('month')));
         case 'calendar': return send(200, calendar(db, q.get('month')));
         case 'family': return send(200, familyReport(db, q.get('year')));
+        case 'reserve': {
+          if (m === 'GET') return send(200, reserveReport(db));
+          if (m === 'PUT') {
+            const b = await json(), v = {};
+            // null = back to automatic (renda, guardar) or to the default (meta, novas)
+            for (const k of ['meta', 'renda', 'guardar', 'novas']) {
+              if (b[k] === undefined) continue;
+              v[k] = b[k] === null ? null : money(b[k]);
+              if (v[k] < 0 || (k === 'meta' && v[k] === 0)) bad('Valor inválido.');
+            }
+            return send(200, saveReserve(db, v));
+          }
+          break;
+        }
         case 'year': return send(200, year(db, q.get('year')));
         case 'transactions': {
           if (m === 'GET') return send(200, listTransactions(db, q));

@@ -15,6 +15,7 @@ export async function maisView(root) {
     ['#/assistente', 'Assistente (Claude)', 'Fale o que está errado e o Claude acha e prepara a correção'],
     ['#/calendario', 'Calendário', 'O que sai e o que entra em cada dia do mês'],
     ['#/familia', 'Ajuda à família', 'Quanto foi para cada pessoa, por mês e no ano'],
+    ['#/reserva', 'Minha reserva', 'Quanto cabe guardar por mês e quando a reserva fica pronta'],
     ['#/metas', 'Caixinhas e metas', 'Quanto tem em cada caixinha e quando chega na meta'],
     ['#/patrimonio', 'Patrimônio', 'Contas, caixinhas, bens e dívidas'],
     ['#/cartoes', 'Faturas dos cartões', 'Em que você gastou em cada fatura'],
@@ -77,6 +78,7 @@ export async function metasView(root, state, go) {
     back('Caixinhas e metas', '#/'),
     h('section', { class: 'have-card small' }, h('p', { class: 'have-label' }, 'Guardado nas caixinhas'), h('p', { class: 'have-total num' }, money(total)),
       h('p', { class: 'have-foot' }, 'Dinheiro guardado não é gasto: ele continua sendo seu.')),
+    h('a', { class: 'notice soft res-link', href: '#/reserva' }, 'Minha reserva: quanto cabe guardar por mês', h('span', { html: ICON.chevron })),
     h('ul', { class: 'goals' }, goals.map((g) => {
       const p = g.target ? Math.min(100, (g.current / g.target) * 100) : 0;
       return h('li', {}, h('button', { class: 'goal-card', onclick: () => editGoal(g, () => go()) },

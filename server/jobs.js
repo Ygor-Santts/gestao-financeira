@@ -5,6 +5,7 @@ import { now, addDays, prevMonth } from './clock.js';
 import { makeBackup } from './backup.js';
 import { checkMail, mailConfigured } from './mail/index.js';
 import { createMonth, budgetStatus } from './features.js';
+import { reserveReport } from './reserve.js';
 
 const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
@@ -92,6 +93,10 @@ export function startJobs(db, push, { intervalMs = 60_000 } = {}) {
           const r = createMonth(db, prevMonth(ahead), ahead);
           if (r.bills) console.log(`Contas de ${ahead} criadas: ${r.bills}`);
         } catch (e) { console.error('Criar contas do mês falhou:', e.message); setSetting(db, 'job_newmonth', null); }
+      }
+      // Opens the month of Minha reserva (its starting balance and target) even if nobody opens the screen.
+      if (once('job_reserva', t.month)) {
+        try { reserveReport(db, t.month); } catch (e) { console.error('Minha reserva falhou:', e.message); setSetting(db, 'job_reserva', null); }
       }
       // Category limits: one notice at 80% and one at 100%, per category and month.
       if (t.hour >= 8 && t.hour < 22) {
