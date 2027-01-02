@@ -53,6 +53,8 @@ test('PDF text: two-column card bill', () => {
 test('classification keeps caixinhas and own transfers out of spending', () => {
   const ctx = { account: 'Nubank', owners: ['FULANO DE TAL'], company: ['EMPRESA X'] };
   assert.equal(classifyAccountLine({ description: 'Aplicação RDB', amount: -100 }, ctx).type, 'investimento');
+  assert.equal(classifyAccountLine({ description: 'APLIC CDB', amount: -100 }, ctx).type, 'investimento');
+  assert.equal(classifyAccountLine({ description: 'RESG CDB', amount: 100 }, ctx).type, 'investimento');
   assert.equal(classifyAccountLine({ description: 'Pix enviado - FULANO DE TAL - CAIXA', amount: -50 }, ctx).type, 'transferencia');
   assert.deepEqual(classifyAccountLine({ description: 'Transferência recebida - EMPRESA X LTDA', amount: 5000 }, ctx), { type: 'entrada', category: 'Salário PJ' });
   assert.deepEqual(classifyAccountLine({ description: 'Pagamento de fatura', amount: -900 }, ctx), { type: 'saida', category: 'Cartões de crédito' });

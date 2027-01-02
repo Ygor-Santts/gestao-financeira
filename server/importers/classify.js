@@ -74,7 +74,7 @@ export function classifyAccountLine(item, { account, owners = [], company = [], 
   const has = (list) => list.some((n) => n && raw.includes(n.toUpperCase()));
 
   if (/cripto|bitcoin|btc\b|ethereum/.test(d)) return { type: 'investimento', category: 'Cripto' };
-  if (/resgate|aplicacao|aplicacao rdb|caixinha|nu reserva|guardad/.test(d) && !/fatura/.test(d)) {
+  if (/resgate|aplicacao|aplicacao rdb|\b(aplic|resg|cdb)\b|caixinha|nu reserva|guardad/.test(d) && !/fatura/.test(d)) {
     return { type: 'investimento', category: /nu reserva/.test(d) ? 'Nu Reserva' : 'Caixinhas' };
   }
   if (account === 'Nu Empresas') {

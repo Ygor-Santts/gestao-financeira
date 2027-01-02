@@ -98,7 +98,8 @@ export async function homeView(root, state, go) {
           g.target ? h('div', { class: 'meter', role: 'progressbar', 'aria-valuenow': Math.round(p), 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-label': g.name },
             h('div', { style: { width: `${p}%` } })) : null,
           g.target ? h('small', { class: 'muted' }, `${Math.round(p)}% da meta de ${money0(g.target)}`) : null);
-      })) : null,
+      }),
+      h('a', { class: 'notice soft', href: '#/reserva' }, 'Minha reserva: quanto cabe guardar por mês', h('span', { html: ICON.chevron }))) : null,
 
     o.categorias.length ? h('section', { class: 'block' },
       h('div', { class: 'block-head' }, h('h2', {}, 'Para onde foi o dinheiro'), h('a', { href: '#/limites' }, o.limites.length ? 'Limites' : 'Criar limites')),
