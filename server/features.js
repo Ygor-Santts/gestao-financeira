@@ -259,6 +259,8 @@ const billKey = (b) => (b.category === 'Cartão' && bankOf(b.description) ? `car
 // Each month is filled once, so a bill deleted afterwards does not come back.
 // No estimates: a card bill keeps its due date, with only the installments already committed
 // as its value (0 = "valor a definir" until the real one is known).
+// A bill registered months ahead (the installments of a contract) has an end: after its last
+// month it is not copied any more.
 export function createMonth(db, from, to) {
   return tx(db, () => {
     const present = new Set(db.prepare('SELECT description, category FROM bills WHERE month = ?').all(to).map(billKey));
@@ -271,8 +273,16 @@ export function createMonth(db, from, to) {
       return `${to}-${String(Math.min(day, last)).padStart(2, '0')}`;
     };
     const committed = Object.fromEntries(futureInstallments(db).filter((f) => f.invoice === to).map((f) => [f.card, f.total]));
-    const bills = db.prepare('SELECT * FROM bills WHERE month = ? ORDER BY sort, id').all(from)
+    const previous = db.prepare('SELECT * FROM bills WHERE month = ? ORDER BY sort, id').all(from)
       .filter((b) => !isOneOff(b) && !present.has(billKey(b)));
+    const ends = getSetting(db, 'contas_ate', {});
+    const ahead = new Map();
+    for (const b of db.prepare('SELECT description, category, MAX(month) AS last FROM bills WHERE month >= ? GROUP BY description, category').all(addMonth(to, 3))) {
+      if (!ahead.has(billKey(b)) || b.last > ahead.get(billKey(b))) ahead.set(billKey(b), b.last);
+    }
+    for (const [key, last] of ahead) if (present.has(key)) ends[key] = last;
+    if (ahead.size) setSetting(db, 'contas_ate', ends);
+    const bills = previous.filter((b) => ends[billKey(b)] !== from);
     const ins = db.prepare('INSERT INTO bills (month, description, category, amount, due, paid, sort) VALUES (?, ?, ?, ?, ?, 0, ?)');
     for (const b of bills) {
       const amount = b.category === 'Cartão' ? committed[bankOf(b.description)] || 0 : b.amount;
