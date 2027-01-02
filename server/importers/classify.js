@@ -13,8 +13,13 @@ export const norm = (s) => String(s || '')
   .trim();
 
 const KEYWORDS = [
+  // Gas stations come first: names like "Posto Café X" also match the food words below.
+  // "posto" has to start a word ("imposto" is not one) and not be a health or police post.
+  [/\b(convenien\w*|lanchonete|restaurante|padaria)\b.*\bposto/, 'Alimentação'],
+  [/\b(?:auto)?posto(?!s? ?(?:saude|polic|atendimento|fiscal|bancario|medico|coleta|vacina|correio))|\bcombu|gasolin|\bpetroleo\b/, 'Gasolina'],
   [/ifood|ifd\b|restaurante|lanch|padaria|panific|acai|pizz|burger|espeto|sorvet|gelat|mercad|supermerc|hortifr|acougue|adega|cafe\b|bar\b|food|delivery/, 'Alimentação'],
-  [/posto|combust|uber|\b99\b|estacion|pedagio|shell|ipiranga/, 'Transporte'],
+  // Not the cities: Uberlândia and Uberaba show up cut short in store names ("LOJA X UBERLAN").
+  [/\buber(?!l|a)|\b99\b|estacion|pedagio/, 'Transporte'],
   [/autozone|oficina|moto|pneu|mecanic|capacete|detran|ipva|licenciamento/, 'Veículo'],
   [/\btim\b|vivo|claro|oi movel/, 'Celular'],
   [/spotify|netflix|google|youtube|crunchyroll|hbo|max\b|microsoft|anthropic|claude|hostinger|apple|amazon prime|prime video|disney|openai|github|steam/, 'Assinaturas e serviços'],
@@ -26,6 +31,8 @@ const KEYWORDS = [
   [/mercado ?livre|mercadolivre|shopee|temu|amazon|magalu|shein|aliexpress|loja|moda|renner|riachuelo|c a\b/, 'Compras'],
   [/saque/, 'Saque'],
   [/cinema|ingresso|show|parque|barbear|salao|academia|smartfit|lazer|viagem|hotel|airbnb/, 'Lazer e cuidados'],
+  // Last, because these are also street and neighborhood names ("Farmácia Ipiranga").
+  [/\bshell\b|\bipiranga\b/, 'Gasolina'],
 ];
 
 export function keywordCategory(desc) {

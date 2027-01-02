@@ -16,6 +16,7 @@ export const DEFAULT_CATEGORIES = [
   ['Casa e eletrodomésticos', 'gasto', '#60a5fa'],
   ['Veículo', 'gasto', '#eab308'],
   ['Transporte', 'gasto', '#facc15'],
+  ['Gasolina', 'gasto', '#a16207'],
   ['Alimentação', 'gasto', '#fb923c'],
   ['Saúde', 'gasto', '#f87171'],
   ['Educação', 'gasto', '#14b8a6'],

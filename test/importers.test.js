@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { parseOfx, bankFromOfx } from '../server/importers/ofx.js';
 import { parseCsv, parseMoney } from '../server/importers/csv.js';
 import { parsePdfText } from '../server/importers/pdf.js';
-import { classifyAccountLine } from '../server/importers/classify.js';
+import { classifyAccountLine, classifyCardLine, keywordCategory } from '../server/importers/classify.js';
 import { openDb } from '../server/db.js';
 import { markDuplicates, preview } from '../server/importer.js';
 
@@ -57,6 +57,29 @@ test('classification keeps caixinhas and own transfers out of spending', () => {
   assert.deepEqual(classifyAccountLine({ description: 'Transferência recebida - EMPRESA X LTDA', amount: 5000 }, ctx), { type: 'entrada', category: 'Salário PJ' });
   assert.deepEqual(classifyAccountLine({ description: 'Pagamento de fatura', amount: -900 }, ctx), { type: 'saida', category: 'Cartões de crédito' });
   assert.equal(classifyAccountLine({ description: 'Compra no débito - IFOOD', amount: -30 }, ctx).category, 'Alimentação');
+});
+
+test('keywords: Uber is not Uberlândia or Uberaba', () => {
+  for (const d of ['Uber *Trip', 'UBER TRIP HELP.U', 'Compra no débito - UBER DO BRASIL', 'Estacionamento X Uberlandia']) {
+    assert.equal(keywordCategory(d), 'Transporte', d);
+  }
+  for (const d of ['LOJA X UBERLANDIA', 'Loja X Uberlan', 'Lojaxuber', 'LOJA X UBERABA', 'Boleto – PM UBERLANDIA']) {
+    assert.notEqual(keywordCategory(d), 'Transporte', d);
+  }
+});
+
+test('keywords: gas stations go to Gasolina, other "posto" names do not', () => {
+  for (const d of ['AUTO POSTO X LTDA', 'Autoposto X', 'Postoxis', 'POSTO CAFE DO X', 'Frogpay*Posto X', 'IRMAOS X COMBU', 'X Combustiveis', 'Auto Posto X-Shell', 'Ipiranga X', 'Posto de Servico X']) {
+    assert.equal(keywordCategory(d), 'Gasolina', d);
+  }
+  assert.equal(classifyCardLine({ description: 'Auto Posto X', amount: 50 }, {}).category, 'Gasolina');
+  assert.equal(keywordCategory('Imposto X'), 'Impostos e taxas');
+  assert.equal(keywordCategory('IOF imposto operações'), 'Juros e tarifas bancárias');
+  assert.equal(keywordCategory('Posto de Saúde X'), 'Saúde');
+  assert.equal(keywordCategory('Conveniência Posto X'), 'Alimentação');
+  assert.equal(keywordCategory('Farmácia Ipiranga'), 'Saúde');
+  assert.equal(keywordCategory('Entreposto X'), null);
+  assert.ok(openDb(':memory:').prepare("SELECT 1 FROM categories WHERE name = 'Gasolina' AND grp = 'gasto'").get());
 });
 
 test('duplicates are found by bank id or by same day and value', () => {
