@@ -24,7 +24,7 @@ export async function familiaView(root, state, go) {
       h('dl', { class: 'forecast' },
         h('div', {}, h('dt', {}, `Foi para a família em ${d.year}`), h('dd', { class: 'num out' }, minus(d.foi))),
         d.voltou ? h('div', {}, h('dt', {}, 'Voltou para você'), h('dd', { class: 'num in' }, `+ ${money(d.voltou)}`)) : null),
-      h('section', { class: 'block' }, h('h2', {}, 'Por pessoa'),
+      h('section', { class: 'block' }, h('h2', {}, 'Para quem ou para o quê'),
         h('ul', { class: 'plain-list fam-list' }, d.pessoas.map((p) => h('li', {}, h('button', { onclick: () => personSheet(p) },
           h('span', {}, h('span', {}, p.nome), h('small', {}, `${p.vezes} ${p.vezes === 1 ? 'vez' : 'vezes'}${p.voltou ? `, voltou ${money(p.voltou)}` : ''}`)),
           h('span', { class: 'num out' }, minus(p.foi))))))),
@@ -34,5 +34,5 @@ export async function familiaView(root, state, go) {
             h('span', {}, cap(monthName(m.month))), h('span', { class: 'num' }, minus(m.total)),
             h('span', { class: 'cat-bar', style: { width: `${(Math.max(0, m.total) / max) * 100}%` } })))))),
     ] : h('p', { class: 'empty' }, 'Nenhum lançamento na categoria Família ainda.'),
-    h('p', { class: 'note-box' }, 'Conta tudo o que está na categoria Família. Para incluir ou tirar alguém, abra o lançamento no Extrato e troque a categoria.'));
+    h('p', { class: 'note-box' }, 'Conta tudo o que está na categoria Família. Para incluir ou tirar alguém, abra o lançamento no Extrato e troque a categoria. Em uma compra, a observação do lançamento vira o nome dela aqui.'));
 }

@@ -25,3 +25,13 @@ test('adds up by person and month; what came back is shown apart', () => {
   assert.deepEqual(r.meses, [{ month: '2026-01', total: 100 }, { month: '2026-02', total: 80.5 }]);
   assert.deepEqual(familyReport(openDb(':memory:')).pessoas, []);
 });
+
+test('a purchase for the family shows up by its note, apart from the people', () => {
+  const db = openDb(':memory:');
+  const ins = db.prepare("INSERT INTO transactions (date, description, amount, type, category, note) VALUES (?, ?, ?, 'saida', 'Família', ?)");
+  ins.run('2026-03-01', 'Boleto – LOJA DE EXEMPLO LTDA', -900, 'Geladeira');
+  ins.run('2026-03-02', 'Pix enviado – PIX Marketplace', -700, 'Televisão');
+  ins.run('2026-03-03', 'Pix enviado – Fulano Alves Costa', -50, 'Aniversário');
+  ins.run('2026-03-04', 'Pix enviado – Fulano Alves Costa', -20, null);
+  assert.deepEqual(familyReport(db).pessoas.map((p) => [p.nome, p.foi]), [['Geladeira', 900], ['Televisão', 700], ['Fulano Alves Costa', 70]]);
+});
