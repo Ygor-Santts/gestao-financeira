@@ -12,25 +12,31 @@ export const norm = (s) => String(s || '')
   .replace(/\s+/g, ' ')
   .trim();
 
+// Short words need \b: without it they match inside other names (HBO "max" in "Obramax",
+// "iof" in "emporiof...", "curso" in "Cursor").
 const KEYWORDS = [
+  // Before "mercad" (food) and "amazon" (shopping).
+  [/mercado ?livre/, 'Compras'],
+  [/amazon ?prime|prime video/, 'Assinaturas e serviços'],
+  [/obramax|materia(?:l|is) (?:para )?constru/, 'Casa e eletrodomésticos'],
   // Gas stations come first: names like "Posto Café X" also match the food words below.
   // "posto" has to start a word ("imposto" is not one) and not be a health or police post.
   [/\b(convenien\w*|lanchonete|restaurante|padaria)\b.*\bposto/, 'Alimentação'],
   [/\b(?:auto)?posto(?!s? ?(?:saude|polic|atendimento|fiscal|bancario|medico|coleta|vacina|correio))|\bcombu|gasolin|\bpetroleo\b/, 'Gasolina'],
-  [/ifood|ifd\b|restaurante|lanch|padaria|panific|acai|pizz|burger|espeto|sorvet|gelat|mercad|supermerc|hortifr|acougue|adega|cafe\b|bar\b|food|delivery/, 'Alimentação'],
+  [/ifood|ifd\b|restaurante|lanch|padaria|panific|acai|pizz|burger|espeto|sorvet|gelat|mercad(?!o ?pago)|cacau show|hortifr|acougue|adega|cafe\b|bar\b|food|delivery/, 'Alimentação'],
   // Not the cities: Uberlândia and Uberaba show up cut short in store names ("LOJA X UBERLAN").
   [/\buber(?!l|a)|\b99\b|estacion|pedagio/, 'Transporte'],
-  [/autozone|oficina|moto|pneu|mecanic|capacete|detran|ipva|licenciamento/, 'Veículo'],
-  [/\btim\b|vivo|claro|oi movel/, 'Celular'],
-  [/spotify|netflix|google|youtube|crunchyroll|hbo|max\b|microsoft|anthropic|claude|hostinger|apple|amazon prime|prime video|disney|openai|github|steam/, 'Assinaturas e serviços'],
+  [/autozone|oficina|\bmoto(?!rola|rist)|pneu|mecanic|capacete|detran|ipva|licenciamento/, 'Veículo'],
+  [/\btim\b|\bvivo\b|\bclaro\b|oi movel/, 'Celular'],
+  [/spotify|netflix|google|youtube|crunchyroll|hbo|\bmax\b|microsoft|anthropic|\bclaude\b|hostinger|apple|disney|openai|github|steam/, 'Assinaturas e serviços'],
   [/farmac|drogar|droga|clinica|hospital|laborat|odonto|medic|saude|imagem/, 'Saúde'],
-  [/tarifa|iof|juros|anuidade|encargo|cesta de servico/, 'Juros e tarifas bancárias'],
-  [/faculdade|cruzeiro do sul|curso|escola|udemy|alura/, 'Educação'],
+  [/tarifa|\biof\b|juros|anuidade|encargo|cesta de servico/, 'Juros e tarifas bancárias'],
+  [/faculdade|cruzeiro do sul|\bcursos?\b|escola|udemy|alura/, 'Educação'],
   [/contabil/, 'Contabilidade'],
-  [/das\b|simples nacional|darf|receita federal|imposto|prefeitura/, 'Impostos e taxas'],
-  [/mercado ?livre|mercadolivre|shopee|temu|amazon|magalu|shein|aliexpress|loja|moda|renner|riachuelo|c a\b/, 'Compras'],
+  [/(?:^|^boleto |^pagamento )das\b|simples nacional|darf|receita federal|imposto|prefeitura/, 'Impostos e taxas'],
+  [/shopee|temu|amazon|magalu|shein|aliexpress|loja|\bmodas?\b|renner|riachuelo|c a\b/, 'Compras'],
   [/saque/, 'Saque'],
-  [/cinema|ingresso|show|parque|barbear|salao|academia|smartfit|lazer|viagem|hotel|airbnb/, 'Lazer e cuidados'],
+  [/cinema|ingresso|\bshow\b|parque|barbear|salao|academia|smartfit|lazer|viagem|hotel|airbnb/, 'Lazer e cuidados'],
   // Last, because these are also street and neighborhood names ("Farmácia Ipiranga").
   [/\bshell\b|\bipiranga\b/, 'Gasolina'],
 ];
