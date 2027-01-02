@@ -44,7 +44,7 @@ function yearChart(year, month) {
 
 export async function homeView(root, state, go) {
   const month = state.month;
-  const [o, y] = await Promise.all([api.get(`overview?month=${month}`), api.get(`year?year=${month.slice(0, 4)}`)]);
+  const [o, y, fam] = await Promise.all([api.get(`overview?month=${month}`), api.get(`year?year=${month.slice(0, 4)}`), api.get('family')]);
   const pend = o.bills.filter((b) => !b.paid);
   const cur = thisMonth();
   // A month that is over only shows this block if something is still open in it.
@@ -69,7 +69,7 @@ export async function homeView(root, state, go) {
         h('a', { href: '#/metas' }, h('span', {}, 'Nas caixinhas'), h('strong', { class: 'num' }, money(o.agora.caixinhas))))),
 
     h('section', { class: 'block' },
-      h('h2', {}, `${cap(monthName(month))} de ${month.slice(0, 4)}`),
+      h('div', { class: 'block-head' }, h('h2', {}, `${cap(monthName(month))} de ${month.slice(0, 4)}`), h('a', { href: '#/calendario' }, 'Ver no calendário')),
       h('p', { class: 'verdict' }, verdict(o.mes, month)),
       ribbon(o.mes),
       o.aConfirmar ? h('a', { class: 'notice', href: `#/extrato?cat=${encodeURIComponent('A confirmar')}` },
@@ -112,6 +112,12 @@ export async function homeView(root, state, go) {
           h('span', { class: 'num' }, money(c.total)),
           h('span', { class: `cat-bar ${lim ? (lim.pct >= 1 ? 'over' : 'lim') : ''}`, style: { width: `${width}%`, background: lim ? null : c.color } })));
       }))) : null,
+
+    fam.pessoas.length ? h('section', { class: 'block' },
+      h('div', { class: 'block-head' }, h('h2', {}, 'Ajuda à família'), h('a', { href: '#/familia' }, 'Ver por pessoa')),
+      h('dl', { class: 'forecast' },
+        h('div', {}, h('dt', {}, `Foi em ${monthName(month)}`), h('dd', { class: 'num out' }, money(o.categorias.find((c) => c.category === 'Família')?.total || 0))),
+        h('div', {}, h('dt', {}, `Foi em ${fam.year}`), h('dd', { class: 'num out' }, money(fam.foi))))) : null,
 
     yearHasData ? h('section', { class: 'block' },
       h('div', { class: 'block-head' }, h('h2', {}, `O ano de ${y.year} inteiro`), h('a', { href: `#/ano?ano=${y.year}` }, 'Mês a mês')),
