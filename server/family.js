@@ -16,6 +16,10 @@ export function personName(description) {
   }).join(' ');
 }
 
+// Something bought for the family (from a shop, not sent to a person): the note says what it was, e.g. "Televisão".
+const SHOP = /^(boleto|compra)\b|marketplace|\b(ltda|eireli|s\.?\/?a)\b/i;
+const who = (t) => (t.note && SHOP.test(t.description) ? t.note.trim() : personName(t.description));
+
 // Banks shorten middle names ("F" for "Ferreira"): first, second and last names tell who it is.
 function personKey(name) {
   const w = plain(name).split(' ').filter((x) => x && !SMALL.has(x));
@@ -24,11 +28,11 @@ function personKey(name) {
 
 export function familyReport(db, year) {
   const sent = db.prepare("SELECT * FROM transactions WHERE category = ? AND type = 'saida' ORDER BY date, id").all(CATEGORY)
-    .map((t) => ({ ...t, name: personName(t.description) }));
+    .map((t) => ({ ...t, name: who(t) }));
   const keys = new Set(sent.map((t) => personKey(t.name)));
   // Money the same people sent back, whatever its category. It is shown apart and never lowers what went out.
   const back = db.prepare("SELECT * FROM transactions WHERE amount > 0 AND type IN ('entrada', 'saida') AND category <> ? ORDER BY date, id").all(CATEGORY)
-    .map((t) => ({ ...t, name: personName(t.description) })).filter((t) => keys.has(personKey(t.name)));
+    .map((t) => ({ ...t, name: who(t) })).filter((t) => keys.has(personKey(t.name)));
   const years = [...new Set(sent.map((t) => t.date.slice(0, 4)))].sort();
   const y = /^\d{4}$/.test(year || '') ? year : years.at(-1) || null;
   const people = new Map(), months = new Map();
