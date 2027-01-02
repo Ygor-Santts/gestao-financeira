@@ -452,3 +452,8 @@ details.block summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
 .cal-key { font-size: 13px; margin: 10px 0 18px; }
 .cal-sum { display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px 0; font-size: 17px; }
 @media (min-width: 640px) { .cal-day { min-height: 72px; padding: 6px; } .cal-v { font-size: 14px; } }
+
+/* ajuda à família */
+.fam-list span span { white-space: normal; }
+.cats a.cat-row { grid-template-columns: 1fr auto; }
+.cats a.cat-row .cat-bar { left: 0; max-width: 100%; }

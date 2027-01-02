@@ -14,6 +14,7 @@ export async function maisView(root) {
   const items = [
     ['#/assistente', 'Assistente (Claude)', 'Fale o que está errado e o Claude acha e prepara a correção'],
     ['#/calendario', 'Calendário', 'O que sai e o que entra em cada dia do mês'],
+    ['#/familia', 'Ajuda à família', 'Quanto foi para cada pessoa, por mês e no ano'],
     ['#/metas', 'Caixinhas e metas', 'Quanto tem em cada caixinha e quando chega na meta'],
     ['#/patrimonio', 'Patrimônio', 'Contas, caixinhas, bens e dívidas'],
     ['#/cartoes', 'Faturas dos cartões', 'Em que você gastou em cada fatura'],

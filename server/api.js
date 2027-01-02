@@ -9,6 +9,7 @@ import { assistantConfig, sendMessage, conversationView, proposalView, MODELS } 
 import { applyProposal } from './assistant/changes.js';
 import { undoBatch } from './assistant/undo.js';
 import { findDuplicates, findProblems, ignorePairs } from './assistant/checks.js';
+import { familyReport } from './family.js';
 import { resetSummary, resetMonth, undoReset, refreshInbox } from './reset.js';
 import { reconcile, unlinkBills, applyGoal, createMonth, futureInstallments, budgetStatus, irReport, syncBill, syncIncome, candidatesFor, linkByHand, dropProvisional } from './features.js';
 
@@ -319,6 +320,7 @@ export function makeApi(db, auth, { push } = {}) {
         }
         case 'overview': return send(200, overview(db, q.get('month')));
         case 'calendar': return send(200, calendar(db, q.get('month')));
+        case 'family': return send(200, familyReport(db, q.get('year')));
         case 'year': return send(200, year(db, q.get('year')));
         case 'transactions': {
           if (m === 'GET') return send(200, listTransactions(db, q));
