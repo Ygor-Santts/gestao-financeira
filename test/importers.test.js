@@ -82,6 +82,20 @@ test('keywords: gas stations go to Gasolina, other "posto" names do not', () => 
   assert.ok(openDb(':memory:').prepare("SELECT 1 FROM categories WHERE name = 'Gasolina' AND grp = 'gasto'").get());
 });
 
+test('keywords: short words do not match inside other names', () => {
+  const want = {
+    'Obramax': 'Casa e eletrodomésticos', 'HBO Max': 'Assinaturas e serviços', 'Dm *Helphbomaxcom': 'Assinaturas e serviços', 'Lojaxmax': 'Compras', 'Xmax': null,
+    'Emporiofulano': null, 'IOF por fatura atrasada': 'Juros e tarifas bancárias',
+    'Cursor Ai Powered Ide': null, 'Curso X': 'Educação',
+    'Pix enviado - CLAUDEMIR X': null, 'Claude.ai Subscription': 'Assinaturas e serviços',
+    'Mercadolivre*Mercadoli': 'Compras', 'Mercado Livre': 'Compras', 'Mercado Pago': null, 'Mercado X': 'Alimentação', 'Supermercados X': 'Alimentação',
+    'Amazonprimebr': 'Assinaturas e serviços', 'Amazon Br': 'Compras',
+    'X Bebidas': null, 'Casa das Xs': null, 'DAS - Simples Nacional': 'Impostos e taxas', 'Boleto - DAS': 'Impostos e taxas',
+    'Cacau Show': 'Alimentação', 'Show X': 'Lazer e cuidados', 'Motorola X': null, 'Moto X': 'Veículo',
+  };
+  for (const [d, cat] of Object.entries(want)) assert.equal(keywordCategory(d), cat, d);
+});
+
 test('duplicates are found by bank id or by same day and value', () => {
   const db = openDb(':memory:');
   db.prepare("INSERT INTO transactions (date, description, amount, type, account, ext_id) VALUES ('2026-01-05','x',-12.5,'saida','Nubank',NULL)").run();
