@@ -94,7 +94,7 @@ export async function editBill(b, month, onSaved, go) {
       h('button', { type: 'submit', class: 'btn primary' }, b ? 'Salvar' : 'Adicionar'))));
 }
 
-async function editIncome(i, month, onSaved, go) {
+export async function editIncome(i, month, onSaved, go) {
   const desc = h('input', { value: i?.description || '', placeholder: 'Ex.: Salário PJ', required: true });
   const amount = h('input', { inputmode: 'decimal', value: i ? moneyInputValue(i.amount) : '', placeholder: '0,00' });
   const expected = h('input', { type: 'date', value: i?.expected || '' });

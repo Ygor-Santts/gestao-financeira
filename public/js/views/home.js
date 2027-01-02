@@ -69,7 +69,7 @@ export async function homeView(root, state, go) {
         h('a', { href: '#/metas' }, h('span', {}, 'Nas caixinhas'), h('strong', { class: 'num' }, money(o.agora.caixinhas))))),
 
     h('section', { class: 'block' },
-      h('h2', {}, `${cap(monthName(month))} de ${month.slice(0, 4)}`),
+      h('div', { class: 'block-head' }, h('h2', {}, `${cap(monthName(month))} de ${month.slice(0, 4)}`), h('a', { href: '#/calendario' }, 'Ver no calendário')),
       h('p', { class: 'verdict' }, verdict(o.mes, month)),
       ribbon(o.mes),
       o.aConfirmar ? h('a', { class: 'notice', href: `#/extrato?cat=${encodeURIComponent('A confirmar')}` },

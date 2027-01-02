@@ -80,6 +80,31 @@ export function overview(db, month) {
   };
 }
 
+// What leaves and comes in on each day. Past: the bank lines that count in the month (by type, so a refund
+// lowers the spending of its day). To come: what is still open in Contas and has a date. A bill marked as paid
+// by hand waits for its bank line; it only shows up in `aguardando`, never as a payment on a guessed day.
+export function calendar(db, month) {
+  const [from, to] = monthRange(month);
+  const q = new URLSearchParams({ month, limit: '3000' });
+  const tx = listTransactions(db, q).filter((t) => t.type === 'saida' || t.type === 'entrada');
+  const inCash = (i) => !/alimenta/i.test(i.kind || '');
+  const open = (table, flag, day) => db.prepare(`SELECT * FROM ${table} WHERE ${flag} = 0
+    AND ((${day} >= ? AND ${day} < ?) OR (${day} IS NULL AND month = ?)) ORDER BY ${day}, id`).all(from, to, month);
+  const todo = [
+    ...open('bills', 'paid', 'due').map((b) => ({ kind: 'bill', date: b.due, type: 'saida', amount: -b.amount, row: b })),
+    ...open('incomes', 'received', 'expected').filter(inCash).map((i) => ({ kind: 'income', date: i.expected, type: 'entrada', amount: i.amount, row: i })),
+  ];
+  const itens = [...tx.map((t) => ({ kind: 'tx', date: t.date, type: t.type, amount: t.amount, row: t })), ...todo.filter((x) => x.date)];
+  const sum = (type, done) => round2(itens.filter((x) => x.type === type && (x.kind === 'tx') === done).reduce((s, x) => s + x.amount, 0));
+  const aguardando = month >= now().month
+    ? db.prepare('SELECT COUNT(*) AS n, SUM(amount) AS total FROM bills WHERE month = ? AND paid = 1 AND tx_id IS NULL').get(month) : { n: 0 };
+  return {
+    month, itens, semData: todo.filter((x) => !x.date),
+    aguardando: { n: aguardando.n, total: round2(aguardando.total) },
+    total: { saiu: round2(-sum('saida', true)), vaiSair: round2(-sum('saida', false)), entrou: sum('entrada', true), vaiEntrar: sum('entrada', false) },
+  };
+}
+
 function year(db, y) {
   if (!/^\d{4}$/.test(y || '')) bad('Ano inválido.');
   const months = [];
@@ -293,6 +318,7 @@ export function makeApi(db, auth, { push } = {}) {
           });
         }
         case 'overview': return send(200, overview(db, q.get('month')));
+        case 'calendar': return send(200, calendar(db, q.get('month')));
         case 'year': return send(200, year(db, q.get('year')));
         case 'transactions': {
           if (m === 'GET') return send(200, listTransactions(db, q));
